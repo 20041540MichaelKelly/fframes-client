@@ -5,7 +5,8 @@
  * Components receive this object and talk to each other only through it.
  */
 import { Store } from '../core/store.js';
-import { createProject, createImageScene, createTextScene, uid, normalizeProject } from '../core/model.js';
+import { createProject, createImageScene, createTextScene, createSequenceScene, sceneAssetIds, uid, normalizeProject } from '../core/model.js';
+import { estimateDepth } from '../io/depth.js';
 import { totalDuration, sceneStarts, sceneIndexAt } from '../core/timeline.js';
 import { AssetStore } from '../io/assets.js';
 
@@ -20,10 +21,14 @@ export class Session extends EventTarget {
     /** @type {string | null} */ this.selectedId = null;
     this.time = 0;
     this.playing = false;
+    /** Try the in-browser AI depth model (set false for offline / deterministic runs). */
+    this.aiDepth = true;
     this.store.subscribe((next) => {
       if (this.selectedId && !next.scenes.some((s) => s.id === this.selectedId)) this.select(next.scenes[0]?.id ?? null);
       const total = totalDuration(next);
       if (this.time > total) this.seek(total);
+      // Warm parallax layers in the background so 3D scenes never flash flat.
+      for (const s of next.scenes) if (s.parallax?.enabled) this.assets.ensureLayers(s);
     });
   }
 
@@ -79,6 +84,44 @@ export class Session extends EventTarget {
 
   addTextScene() { this.insertScenes([createTextScene()]); }
 
+  /**
+   * One scene from many stills, played as a blended flipbook. Files are
+   * sorted by name so camera bursts / exported frames land in order.
+   * @param {File[]} files @param {number} [fps]
+   */
+  async addSequence(files, fps = 6) {
+    const images = files.filter((f) => f.type.startsWith('image/'))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (images.length < 2) return 0;
+    const ids = [];
+    for (const f of images) {
+      try { ids.push(await this.assets.add(f, f.name)); } catch (e) { console.warn('[fframes] could not decode', f.name, e); }
+    }
+    this.insertScenes([createSequenceScene(ids, { seqFps: fps, name: `${ids.length} frames` })]);
+    return ids.length;
+  }
+
+  /**
+   * Turn on 2.5D parallax for an image scene, estimating depth if needed.
+   * @param {string} id @param {(msg: string) => void} [onStatus]
+   * @returns {Promise<'ai'|'estimate'|'exact'|undefined>}
+   */
+  async enableParallax(id, onStatus) {
+    const s = this.project.scenes.find((x) => x.id === id);
+    if (!s || s.type !== 'image' || !s.assetId) return;
+    if (s.parallax?.depthId && this.assets.has(s.parallax.depthId)) {
+      this.updateScene(id, { parallax: { ...s.parallax, enabled: true } });
+      return s.parallax.depthSource;
+    }
+    const img = this.assets.bitmap(s.assetId);
+    if (!img) return;
+    const { blob, source } = await estimateDepth(img, { ai: this.aiDepth, onStatus });
+    const depthId = await this.assets.add(blob, `${s.name || 'image'}.depth.png`);
+    const cur = this.project.scenes.find((x) => x.id === id);
+    if (cur) this.updateScene(id, { parallax: { enabled: true, strength: cur.parallax?.strength ?? 1, depthId, depthSource: source } });
+    return source;
+  }
+
   /** Insert after the selected scene (or at the end) and select the first. @param {Scene[]} scenes */
   insertScenes(scenes) {
     const at = this.selectedId ? this.project.scenes.findIndex((s) => s.id === this.selectedId) + 1 : this.project.scenes.length;
@@ -125,7 +168,7 @@ export class Session extends EventTarget {
   load(project) {
     this.setPlaying(false);
     this.store.reset(normalizeProject(project));
-    this.assets.gc(new Set(this.project.scenes.map((s) => s.assetId).filter((x) => !!x)));
+    this.assets.gc(new Set(this.project.scenes.flatMap(sceneAssetIds)));
     this.select(this.project.scenes[0]?.id ?? null);
     this.seek(0);
   }

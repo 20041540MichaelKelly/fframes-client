@@ -17,6 +17,7 @@ import { ExportJob } from './encode/exporter.js';
 
 const session = new Session();
 const params = new URLSearchParams(location.search);
+if (params.has('noai')) session.aiDepth = false;
 
 const preview = mountPreview($('#center'), session);
 mountTimeline($('#center'), session);
@@ -155,7 +156,7 @@ if ('launchQueue' in window) {
   session,
   /** @param {any} opts */
   async exportVideo(opts = {}) {
-    const res = await new ExportJob(session.project, (id) => session.assets.bitmap(id), opts).run();
+    const res = await new ExportJob(session.project, session.assets, opts).run();
     return { ...res, bytes: new Uint8Array(await res.blob.arrayBuffer()) };
   },
 };

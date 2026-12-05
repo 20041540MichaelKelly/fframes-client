@@ -137,3 +137,39 @@ export const captionAlpha = (l) =>
 
 /** Headline entrance for text scenes (0 → 1 over 0.9s). @param {Layer} l */
 export const textEntrance = (l) => easeOutCubic(clamp01(l.local / 0.9));
+
+/**
+ * Which frames of an image sequence are visible at `local` seconds, and how
+ * much of the next one is blended in. With blend = b, each frame holds solid
+ * for (1 - b) of its slot and crossfades into the next over the remaining b —
+ * so a handful of stills at 4–8 fps read as continuous motion.
+ * @param {Scene} scene @param {number} local
+ * @returns {{i: number, next: number, mix: number}}
+ */
+export function sequenceFrame(scene, local) {
+  const n = scene.frames?.length ?? 0;
+  if (n <= 1) return { i: 0, next: 0, mix: 0 };
+  const fps = scene.seqFps ?? 6;
+  let f = Math.max(0, local) * fps;
+  if (scene.loop) f %= n;
+  else if (f >= n - 1) return { i: n - 1, next: n - 1, mix: 0 };
+  const i = Math.floor(f);
+  const next = (i + 1) % n;
+  const blend = clamp01(scene.blend ?? 0);
+  const frac = f - i;
+  const mix = blend > 0 ? easeInOutSine(clamp01((frac - (1 - blend)) / blend)) + 0 : 0; // +0 normalizes -0
+  return { i, next, mix };
+}
+
+/**
+ * Camera transform for one depth layer (d: 0 = far, 1 = near). Near layers
+ * move and zoom more than far ones, which is what sells the 3D illusion.
+ * Scale and offset grow by the same factor, so every layer stays inside its
+ * own overscan margin exactly like the flat motion presets do.
+ * @param {{scale: number, tx: number, ty: number}} mo  base motion
+ * @param {number} d @param {number} strength
+ */
+export function parallaxLayer(mo, d, strength = 1) {
+  const r = 0.3 + 1.4 * clamp01(d) * Math.max(0, strength);
+  return { scale: 1 + (mo.scale - 1) * r, tx: mo.tx * r, ty: mo.ty * r };
+}

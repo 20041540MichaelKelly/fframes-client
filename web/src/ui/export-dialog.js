@@ -58,7 +58,7 @@ export function createExportDialog(session) {
     const p = session.project;
     if (!p.scenes.length) return toast('Add at least one scene first', 'error');
     session.setPlaying(false);
-    job = new ExportJob(p, (id) => session.assets.bitmap(id), { quality: /** @type {any} */ (quality.value) });
+    job = new ExportJob(p, session.assets, { quality: /** @type {any} */ (quality.value) });
     startBtn.setAttribute('disabled', '');
     cancelBtn.textContent = 'Cancel';
     dialog.classList.add('busy');

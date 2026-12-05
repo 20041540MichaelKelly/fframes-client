@@ -23,12 +23,14 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('404') && errors.push(m.text()));
-  await page.goto(`http://127.0.0.1:${PORT}/?sample=1&format=720p`);
+  await page.goto(`http://127.0.0.1:${PORT}/?sample=1&format=720p&noai=1`);
   await page.waitForSelector('body.ready');
   console.log('fframes-client e2e');
 
-  await step('sample project loads 6 scenes', async () => {
-    await page.waitForFunction(() => document.querySelectorAll('.scene').length === 6);
+  await step('sample project loads 7 scenes incl. a sequence and 3D scenes', async () => {
+    await page.waitForFunction(() => document.querySelectorAll('.scene').length === 7);
+    assert.equal(await page.locator('.badge.plx').count(), 4);
+    assert.equal(await page.locator('.badge', { hasText: '▶ 20' }).count(), 1);
   });
 
   await step('selecting a scene seeks the playhead to it', async () => {
@@ -48,9 +50,51 @@ try {
 
   await step('adding and deleting a title card', async () => {
     await page.getByRole('button', { name: '＋ Title card' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.scene').length === 7);
+    await page.waitForFunction(() => document.querySelectorAll('.scene').length === 8);
     await page.keyboard.press('Delete');
-    await page.waitForFunction(() => document.querySelectorAll('.scene').length === 6);
+    await page.waitForFunction(() => document.querySelectorAll('.scene').length === 7);
+  });
+
+  // Small PNGs generated in the page, handed to the real file inputs.
+  const pngs = await page.evaluate(async () => {
+    const out = [];
+    for (let i = 0; i < 3; i++) {
+      const c = new OffscreenCanvas(320, 180);
+      const x = c.getContext('2d');
+      const g = x.createLinearGradient(0, 0, 0, 180);
+      g.addColorStop(0, `hsl(${200 + i * 30},70%,60%)`); g.addColorStop(1, '#222');
+      x.fillStyle = g; x.fillRect(0, 0, 320, 180);
+      x.fillStyle = '#111'; x.fillRect(0, 120, 320, 60);
+      out.push([...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())]);
+    }
+    return out;
+  });
+  const files = pngs.map((b, i) => ({ name: `frame-${i + 1}.png`, mimeType: 'image/png', buffer: Buffer.from(b) }));
+
+  await step('image sequence: 3 stills become one blended scene', async () => {
+    await page.locator('#left input[type=file]').nth(1).setInputFiles(files);
+    await page.waitForFunction(() => document.querySelectorAll('.scene').length === 8);
+    const sel = await page.evaluate(() => window.fframes.session.selected);
+    assert.equal(sel.type, 'sequence');
+    assert.equal(sel.frames.length, 3);
+    assert.equal(sel.duration, 0.5, '3 frames at 6 fps');
+    await page.getByRole('button', { name: 'Fit duration to frames' }).waitFor();
+    await page.keyboard.press('Delete');
+  });
+
+  await step('3D parallax: toggling estimates depth and builds layers', async () => {
+    await page.locator('#left input[type=file]').nth(0).setInputFiles([files[0]]);
+    await page.waitForFunction(() => window.fframes.session.selected?.type === 'image' && !window.fframes.session.selected.parallax);
+    await page.getByLabel('Make it move in 3D').check();
+    await page.waitForFunction(() => window.fframes.session.selected?.parallax?.enabled === true);
+    const p = await page.evaluate(() => window.fframes.session.selected.parallax);
+    assert.equal(p.depthSource, 'estimate');
+    assert.ok(p.depthId);
+    await page.waitForFunction(() => {
+      const s = window.fframes.session;
+      return s.assets.layers(s.selected)?.length > 0;
+    });
+    await page.keyboard.press('Delete');
   });
 
   await step('SVG backend renders without errors', async () => {

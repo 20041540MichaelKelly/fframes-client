@@ -8,6 +8,7 @@
  * the largest size any preset can use, which keeps memory and export time sane.
  */
 import { uid } from '../core/model.js';
+import { buildParallaxLayers, layersKey } from '../render/parallax.js';
 
 const MAX_EDGE = 2560;
 
@@ -25,6 +26,37 @@ export class AssetStore extends EventTarget {
   constructor() {
     super();
     /** @type {Map<string, Asset>} */ this.map = new Map();
+    /** @type {Map<string, import('../render/parallax.js').ParallaxLayer[]>} */ this.layerCache = new Map();
+    /** @type {Map<string, Promise<void>>} */ this.layerJobs = new Map();
+  }
+
+  /**
+   * Parallax layers for a scene, or undefined while they're being built.
+   * Building starts lazily on first request; a 'change' event fires when ready.
+   * @param {import('../core/model.js').Scene} scene
+   */
+  layers(scene) {
+    const cached = this.layerCache.get(layersKey(scene));
+    if (cached) return cached;
+    this.ensureLayers(scene);
+    return undefined;
+  }
+
+  /** @param {import('../core/model.js').Scene} scene */
+  ensureLayers(scene) {
+    const key = layersKey(scene);
+    if (this.layerCache.has(key)) return Promise.resolve();
+    const running = this.layerJobs.get(key);
+    if (running) return running;
+    const img = scene.assetId ? this.bitmap(scene.assetId) : undefined;
+    const depth = scene.parallax?.depthId ? this.bitmap(scene.parallax.depthId) : undefined;
+    if (!img || !depth) return Promise.resolve();
+    const job = buildParallaxLayers(img, depth)
+      .then((layers) => { this.layerCache.set(key, layers); this.dispatchEvent(new Event('change')); })
+      .catch((e) => console.warn('[fframes] parallax layers failed', e))
+      .finally(() => this.layerJobs.delete(key));
+    this.layerJobs.set(key, job);
+    return job;
   }
 
   /** @param {string} id */
@@ -69,6 +101,12 @@ export class AssetStore extends EventTarget {
       a.bitmap.close();
       URL.revokeObjectURL(a.thumbUrl);
       this.map.delete(id);
+    }
+    for (const [key, layers] of this.layerCache) {
+      const [img, depth] = key.split('|');
+      if (keep.has(img) && keep.has(depth)) continue;
+      layers.forEach((l) => l.bitmap.close());
+      this.layerCache.delete(key);
     }
   }
 

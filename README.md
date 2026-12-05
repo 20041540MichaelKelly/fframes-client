@@ -7,7 +7,7 @@
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blue.svg)](package.json)
 
 **A video editor that runs entirely in your browser.** Turn photos and title cards into MP4s with
-Ken Burns motion, transitions and captions. Frames are rendered and **H.264-encoded on your machine**
+**3D parallax**, blended **image sequences**, Ken Burns motion, transitions and captions. Frames are rendered and **H.264-encoded on your machine**
 through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no runtime dependencies or build step.
 
 ![Editor screenshot](docs/media/screenshot.png)
@@ -28,6 +28,8 @@ through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no ru
 | | |
 |---|---|
 | **Scenes** | Images (drag-and-drop anywhere) and gradient title cards; reorder by drag, duplicate, delete |
+| **3D parallax** | Make a still photo move in depth: an in-browser AI depth model (Depth Anything V2, with an offline fallback) splits it into layers that slide at different speeds, and hidden background is inpainted |
+| **Image sequences** | Turn a run of stills into one scene played as a blended flipbook (e.g. 5 fps with crossfades), good for time-lapses, stop-motion and photo bursts |
 | **Motion** | Ken Burns, zoom in/out, pan in four directions; every preset is tested to never reveal an edge |
 | **Transitions** | Fade, slide-left, slide-up, wipe, zoom, cut, with overlapping (xfade-style) timing |
 | **Text** | Per-scene captions (top/center/bottom), auto-wrapped; project title overlay; progress bar |
@@ -98,9 +100,9 @@ web/
   index.html  styles.css
   src/
     core/     model · timeline · layout · store          (no DOM, run in Node tests)
-    render/   canvas-renderer · svg-builder · backends
+    render/   canvas-renderer · parallax (layer slicing + inpainting) · svg-builder · backends
     encode/   codecs · pipeline · mp4-muxer · exporter · export.worker
-    io/       assets · persistence · samples
+    io/       assets · depth (AI + heuristic) · persistence · samples
     ui/       session · preview · scene-list · inspector · timeline-strip · export-dialog · dom
     main.js   composition root
 crates/fframes-wasm/   Rust: SVG → RGBA via resvg (wasm32 + simd128, or native)

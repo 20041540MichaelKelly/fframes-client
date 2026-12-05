@@ -3,7 +3,7 @@
  * Scene list: thumbnails, selection, drag-to-reorder, keyboard-accessible
  * move/duplicate/delete buttons.
  */
-import { h, mount, fmtTime } from './dom.js';
+import { h, mount, fmtTime, toast } from './dom.js';
 
 /** @typedef {import('./session.js').Session} Session */
 
@@ -16,13 +16,22 @@ export function mountSceneList(root, session) {
     fileInput.value = '';
   };
 
+  const seqInput = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true }));
+  seqInput.onchange = async () => {
+    const n = await session.addSequence([...(seqInput.files ?? [])]);
+    if (!n) toast('Pick at least 2 images for a sequence', 'error');
+    seqInput.value = '';
+  };
+
   root.append(
     h('div.panel-head', null, h('h2', null, 'Scenes'), h('span.count', null)),
     list,
     h('div.add-row', null,
       h('button', { onclick: () => fileInput.click() }, '＋ Images'),
       h('button', { onclick: () => session.addTextScene() }, '＋ Title card')),
-    fileInput,
+    h('div.add-row', null,
+      h('button', { onclick: () => seqInput.click(), title: 'Several stills played as a blended flipbook (time-lapse, stop-motion)' }, '＋ Image sequence')),
+    fileInput, seqInput,
   );
 
   let dragFrom = -1;
@@ -35,11 +44,16 @@ export function mountSceneList(root, session) {
       return;
     }
     mount(list, ...p.scenes.map((s, i) => {
-      const asset = s.assetId ? session.assets.get(s.assetId) : undefined;
+      const firstId = s.type === 'sequence' ? s.frames?.[0] : s.assetId;
+      const asset = firstId ? session.assets.get(firstId) : undefined;
       const thumb = s.type === 'text'
         ? h('div.thumb.text', { style: { background: `linear-gradient(135deg, ${s.bg1}, ${s.bg2})`, color: s.color } }, 'Aa')
-        : asset ? h('img.thumb', { src: asset.thumbUrl, alt: '' }) : h('div.thumb.missing', null, '?');
-      const label = s.type === 'text' ? (s.text || 'Title card') : (s.caption || s.name || 'Image');
+        : h('div.thumb-wrap', null,
+          asset ? h('img.thumb', { src: asset.thumbUrl, alt: '' }) : h('div.thumb.missing', null, '?'),
+          s.type === 'sequence' ? h('span.badge', null, `▶ ${s.frames?.length ?? 0}`) : null,
+          s.parallax?.enabled ? h('span.badge.plx', null, '3D') : null);
+      const label = s.type === 'text' ? (s.text || 'Title card')
+        : s.caption || (s.type === 'sequence' ? `Sequence · ${s.frames?.length ?? 0} frames` : s.name || 'Image');
       const li = h(`li.scene${s.id === session.selectedId ? '.selected' : ''}`, {
         draggable: 'true', tabindex: '0', dataset: { id: s.id }, 'aria-selected': String(s.id === session.selectedId),
         onclick: () => session.select(s.id, { seek: true }),
@@ -60,7 +74,7 @@ export function mountSceneList(root, session) {
       thumb,
       h('div.meta', null,
         h('div.label', { title: label }, label),
-        h('div.sub', null, `${fmtTime(s.duration)} · ${s.animation}${i < p.scenes.length - 1 ? ` · ${s.transition.type}` : ''}`)),
+        h('div.sub', null, `${fmtTime(s.duration)} · ${s.type === 'sequence' ? `${s.seqFps} fps · ` : ''}${s.animation}${i < p.scenes.length - 1 ? ` · ${s.transition.type}` : ''}`)),
       h('div.actions', null,
         h('button.icon.sm', { title: 'Move up', disabled: i === 0, onclick: (/** @type {Event} */ e) => { e.stopPropagation(); session.moveScene(i, i - 1); } }, '↑'),
         h('button.icon.sm', { title: 'Move down', disabled: i === p.scenes.length - 1, onclick: (/** @type {Event} */ e) => { e.stopPropagation(); session.moveScene(i, i + 1); } }, '↓'),

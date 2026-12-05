@@ -70,6 +70,25 @@ Ephemeral state (selection, playhead, playing) lives on `Session`, outside histo
 The inspector syncs inputs in place (skipping the focused one) instead of re-rendering, so typing
 is never interrupted.
 
+### 8. 2.5D parallax without WebGL
+A depth map (white = near) slices the photo into 6 cumulative layers. Layer *k* is opaque where
+depth ≥ *k*/6. Pixels belonging to nearer layers are holes, and they are filled by **push-pull
+inpainting** using only layer *k*'s own depth band, so a revealed area continues the surface behind
+it rather than smearing in sky. During playback each layer gets its own camera
+(`parallaxLayer`): near layers pan and zoom further. Scale and offset grow by the same factor, so the
+"never show an edge" guarantee of the flat presets still holds, and this is unit-tested. Layers are cropped to their
+visible bounds, which keeps it at about 15 ms/frame at 1080p on CPU alone. All of this is Canvas2D, so it runs
+unchanged in the export worker.
+
+Depth sources are pluggable (`io/depth.js`): Depth Anything V2 via transformers.js (local
+inference, model fetched once from a CDN), an offline heuristic (position + texture), or exact maps
+for generated content.
+
+### 9. Image sequences
+`sequenceFrame(scene, t)` maps time to `{frame, next, mix}`. With blend *b*, each still holds for
+(1 − *b*) of its slot and crossfades over the rest. At low frame rates that reads as continuous
+motion, the classic time-lapse "frame blending" trick.
+
 ## Testing strategy
 
 | Layer | How |

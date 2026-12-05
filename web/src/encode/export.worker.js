@@ -5,7 +5,7 @@
  * responsive during long exports.
  *
  * Protocol (main → worker):
- *   { type: 'start', project, bitmaps: Record<assetId, ImageBitmap>, bitrate }
+ *   { type: 'start', project, bitmaps: Record<assetId, ImageBitmap>, layers: Record<key, Layer[]>, bitrate }
  *   { type: 'cancel' }
  * Protocol (worker → main):
  *   { type: 'progress', frame, total, fps }
@@ -15,6 +15,7 @@
 import { renderFrame } from '../render/canvas-renderer.js';
 import { resolveFrame, frameCount } from '../core/timeline.js';
 import { encodeMp4, CancelledError } from './pipeline.js';
+import { layersKey } from '../render/parallax.js';
 
 let cancelled = false;
 
@@ -28,6 +29,10 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
   const project = msg.project;
   /** @type {Record<string, ImageBitmap>} */
   const bitmaps = msg.bitmaps;
+  /** @type {Record<string, import('../render/parallax.js').ParallaxLayer[]>} */
+  const layers = msg.layers ?? {};
+  /** @type {import('../render/canvas-renderer.js').RenderAssets} */
+  const assets = { bitmap: (id) => bitmaps[id], layers: (s) => layers[layersKey(s)] };
   try {
     const canvas = new OffscreenCanvas(project.width, project.height);
     const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
@@ -35,7 +40,7 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
     const res = await encodeMp4({
       width: project.width, height: project.height, fps: project.fps, frameCount: total, bitrate: msg.bitrate,
       drawFrame: (i) => {
-        renderFrame(ctx, project, resolveFrame(project, i / project.fps), (id) => bitmaps[id]);
+        renderFrame(ctx, project, resolveFrame(project, i / project.fps), assets);
         return canvas;
       },
       onProgress: (p) => self.postMessage({ type: 'progress', ...p }),
@@ -50,6 +55,7 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
     });
   } finally {
     for (const b of Object.values(bitmaps ?? {})) b.close?.();
+    for (const L of Object.values(layers)) L.forEach((l) => l.bitmap.close?.());
   }
 };
 

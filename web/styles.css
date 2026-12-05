@@ -68,7 +68,12 @@ h4 { font-size: 12px; color: var(--dim); margin: 12px 0 4px; font-weight: 600; }
 .scene.over { box-shadow: 0 -2px 0 var(--accent) inset; }
 .scene .idx { color: var(--dim); font-size: 11px; text-align: center; }
 .thumb { width: 64px; height: 40px; border-radius: 6px; object-fit: cover; display: grid; place-items: center; font-weight: 800; background: #222; }
+.thumb-wrap { position: relative; width: 64px; height: 40px; }
+.badge { position: absolute; left: 3px; bottom: 3px; font-size: 9px; font-weight: 800; background: rgba(0,0,0,0.72); color: #fff; padding: 0 4px; border-radius: 4px; line-height: 14px; }
+.badge.plx { left: auto; right: 3px; background: var(--accent); }
 .meta { min-width: 0; }
+.status-line { font-size: 12px; color: var(--accent-2); min-height: 16px; }
+.btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .meta .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 13px; }
 .meta .sub { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scene .actions { position: absolute; right: 6px; top: 6px; display: none; gap: 2px; background: inherit; border-radius: 6px; }

@@ -28,7 +28,7 @@ export function canvasBackend(assets) {
   return {
     id: 'canvas', label: 'Canvas2D',
     async draw(ctx, project, t) {
-      renderFrame(ctx, project, resolveFrame(project, t), (id) => assets.bitmap(id));
+      renderFrame(ctx, project, resolveFrame(project, t), assets);
     },
   };
 }
@@ -46,7 +46,7 @@ function canvasMeasure(family) {
 /** @param {AssetStore} assets @param {Project} project @param {number} t */
 async function svgFor(assets, project, t) {
   const frame = resolveFrame(project, t);
-  const ids = frame.layers.map((l) => l.scene.assetId).filter((x) => !!x);
+  const ids = frame.layers.flatMap((l) => [l.scene.assetId, ...(l.scene.frames ?? [])]).filter((x) => !!x);
   /** @type {Record<string, string>} */
   const hrefs = {};
   for (const id of ids) hrefs[/** @type {string} */ (id)] = await assets.dataUrl(/** @type {string} */ (id));

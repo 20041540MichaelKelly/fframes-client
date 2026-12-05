@@ -8,20 +8,27 @@
  * drawImage calls instead of re-decoding a data URI (which is what the SVG
  * path has to do).
  */
-import { motion, captionAlpha, textEntrance } from '../core/timeline.js';
+import { motion, captionAlpha, textEntrance, sequenceFrame, parallaxLayer } from '../core/timeline.js';
 import { wrapText, metrics, font } from '../core/layout.js';
 
 /** @typedef {import('../core/model.js').Project} Project */
 /** @typedef {import('../core/timeline.js').Layer} Layer */
 /** @typedef {import('../core/timeline.js').FrameDescription} FrameDescription */
 /** @typedef {CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D} Ctx */
-/** @typedef {(assetId: string) => (ImageBitmap | HTMLImageElement | null | undefined)} BitmapLookup */
+/** @typedef {ImageBitmap | HTMLImageElement} Drawable */
+/**
+ * What the renderer needs from the asset layer. Implemented by AssetStore on
+ * the main thread and by a plain object inside the export worker.
+ * @typedef {Object} RenderAssets
+ * @property {(assetId: string) => (Drawable | null | undefined)} bitmap
+ * @property {(scene: import('../core/model.js').Scene) => (import('./parallax.js').ParallaxLayer[] | undefined)} [layers]
+ */
 
 /**
  * Draw one frame.
- * @param {Ctx} ctx @param {Project} project @param {FrameDescription} frame @param {BitmapLookup} getBitmap
+ * @param {Ctx} ctx @param {Project} project @param {FrameDescription} frame @param {RenderAssets} assets
  */
-export function renderFrame(ctx, project, frame, getBitmap) {
+export function renderFrame(ctx, project, frame, assets) {
   const { width: w, height: h } = project;
   const m = metrics(project);
   ctx.save();
@@ -36,7 +43,7 @@ export function renderFrame(ctx, project, frame, getBitmap) {
     return;
   }
 
-  for (const layer of frame.layers) drawLayer(ctx, project, layer, getBitmap, m);
+  for (const layer of frame.layers) drawLayer(ctx, project, layer, assets, m);
 
   ctx.globalAlpha = 1;
   if (project.title) {
@@ -59,8 +66,8 @@ export function renderFrame(ctx, project, frame, getBitmap) {
   ctx.restore();
 }
 
-/** @param {Ctx} ctx @param {Project} project @param {Layer} layer @param {BitmapLookup} getBitmap @param {ReturnType<typeof metrics>} m */
-function drawLayer(ctx, project, layer, getBitmap, m) {
+/** @param {Ctx} ctx @param {Project} project @param {Layer} layer @param {RenderAssets} assets @param {ReturnType<typeof metrics>} m */
+function drawLayer(ctx, project, layer, assets, m) {
   const { width: w, height: h } = project;
   const { scene } = layer;
   if (layer.alpha <= 0 || layer.clip <= 0) return;
@@ -76,22 +83,56 @@ function drawLayer(ctx, project, layer, getBitmap, m) {
 
   // Camera motion applies to the background only; captions stay steady.
   const mo = motion(scene.animation, layer.progress);
-  const s = mo.scale * layer.scaleMul;
-  ctx.save();
-  ctx.translate(w / 2 + mo.tx * w, h / 2 + mo.ty * h);
-  ctx.scale(s, s);
-  ctx.translate(-w / 2, -h / 2);
-  if (scene.type === 'text') drawTextBackground(ctx, project, layer);
-  else drawCover(ctx, scene.assetId ? getBitmap(scene.assetId) : null, w, h, m, project);
-  ctx.restore();
+  const camera = (/** @type {{scale: number, tx: number, ty: number}} */ c) => {
+    const s = c.scale * layer.scaleMul;
+    ctx.translate(w / 2 + c.tx * w, h / 2 + c.ty * h);
+    ctx.scale(s, s);
+    ctx.translate(-w / 2, -h / 2);
+  };
+
+  const plx = scene.type === 'image' && scene.parallax?.enabled ? assets.layers?.(scene) : undefined;
+  if (plx?.length) {
+    // 2.5D: each depth slice gets its own camera; near slices travel further.
+    for (const L of plx) {
+      ctx.save();
+      camera(parallaxLayer(mo, L.depth, scene.parallax?.strength ?? 1));
+      drawCover(ctx, L.bitmap, w, h, m, project, L);
+      ctx.restore();
+    }
+  } else {
+    ctx.save();
+    camera(mo);
+    if (scene.type === 'text') drawTextBackground(ctx, project, layer);
+    else if (scene.type === 'sequence') drawSequence(ctx, scene, layer.local, assets, w, h, m, project);
+    else drawCover(ctx, scene.assetId ? assets.bitmap(scene.assetId) : null, w, h, m, project);
+    ctx.restore();
+  }
 
   if (scene.type === 'text') drawHeadline(ctx, project, layer, m);
   if (scene.caption) drawCaption(ctx, project, layer, m);
   ctx.restore();
 }
 
-/** object-fit: cover */
-function drawCover(ctx, img, w, h, m, project) {
+/** Image sequence: current frame, with the next one crossfaded on top. */
+function drawSequence(ctx, scene, local, assets, w, h, m, project) {
+  const frames = scene.frames ?? [];
+  if (!frames.length) return drawCover(ctx, null, w, h, m, project);
+  const { i, next, mix } = sequenceFrame(scene, local);
+  drawCover(ctx, assets.bitmap(frames[i]), w, h, m, project);
+  if (mix > 0 && next !== i) {
+    const base = ctx.globalAlpha;
+    ctx.globalAlpha = base * mix;
+    drawCover(ctx, assets.bitmap(frames[next]), w, h, m, project);
+    ctx.globalAlpha = base;
+  }
+}
+
+/**
+ * object-fit: cover. `crop` places a cropped bitmap (parallax layer) inside
+ * the full image it was cut from, so transparent margins are never drawn.
+ * @param {{x: number, y: number, fullW: number, fullH: number}} [crop]
+ */
+function drawCover(ctx, img, w, h, m, project, crop) {
   if (!img || !img.width) {
     ctx.fillStyle = '#1b1b22';
     ctx.fillRect(0, 0, w, h);
@@ -102,11 +143,14 @@ function drawCover(ctx, img, w, h, m, project) {
     ctx.fillText('missing image', w / 2, h / 2);
     return;
   }
-  const r = Math.max(w / img.width, h / img.height);
-  const dw = img.width * r, dh = img.height * r;
+  const fw = crop?.fullW ?? img.width, fh = crop?.fullH ?? img.height;
+  const r = Math.max(w / fw, h / fh);
+  const ox = (w - fw * r) / 2, oy = (h - fh * r) / 2;
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  // 'high' (mipmapped) only pays off when shrinking a lot; bilinear is
+  // visually identical when upscaling and several times cheaper on CPU.
+  ctx.imageSmoothingQuality = r < 0.6 ? 'high' : 'low';
+  ctx.drawImage(img, ox + (crop?.x ?? 0) * r, oy + (crop?.y ?? 0) * r, img.width * r, img.height * r);
 }
 
 /** @param {Ctx} ctx @param {Project} project @param {Layer} layer */

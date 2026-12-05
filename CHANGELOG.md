@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+### Added
+- **3D parallax from a single photo.** Each image is split into depth layers that move at different speeds during the camera move. Areas uncovered behind near objects are filled by push-pull inpainting. Depth comes from Depth Anything V2 running locally in the browser (transformers.js, WebGPU or WASM, loaded on demand), with an offline estimate as the fallback.
+- **Image sequences.** Several stills become one scene played as a flipbook at a chosen frame rate, with adjustable crossfade blending, so a few stills per second read as smooth motion (time-lapse, stop-motion, bursts). Files are ordered by name.
+- New sample project showing both features, including a 20-frame sunset time-lapse with exact depth maps.
+- `?noai=1` URL switch for offline or deterministic runs.
+
+### Changed
+- Parallax layers are cropped to their visible bounds, and bilinear smoothing is used when upscaling, so 3D frames render about 6× faster on CPU.
+- Project schema v3 (older projects are migrated automatically).
+
 ## [0.3.0] - 2026-12-05
 ### Added
 - **Downloadable release**: a zip with one-click launchers for Windows, macOS and Linux (`start.bat`, `start.command`, `start.sh`), attached to every GitHub Release.
@@ -25,6 +36,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Issues in the original scaffold: broken heredocs, missing template literals, an empty Rust `render_frame`, a TDZ bug in `main.ts`, and the codec probed at the wrong resolution.
 
-[Unreleased]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/20041540MichaelKelly/fframes-client/releases/tag/v0.2.0

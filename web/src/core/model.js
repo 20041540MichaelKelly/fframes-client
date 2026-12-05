@@ -15,7 +15,7 @@
 /**
  * @typedef {Object} Scene
  * @property {string} id
- * @property {'image'|'text'} type
+ * @property {'image'|'text'|'sequence'} type
  * @property {number} duration           seconds, >= MIN_DURATION
  * @property {Animation} animation
  * @property {{type: TransitionType, duration: number}} transition  transition OUT of this scene
@@ -28,6 +28,19 @@
  * @property {string} [bg1]
  * @property {string} [bg2]
  * @property {string} [color]
+ * @property {string[]} [frames]          sequence scenes: asset ids, in order
+ * @property {number} [seqFps]            sequence playback rate (frames per second)
+ * @property {number} [blend]             0 = hard cuts between frames, 1 = continuous crossfade
+ * @property {boolean} [loop]             loop the sequence if the scene outlasts it
+ * @property {Parallax} [parallax]        image scenes: 2.5D depth effect
+ */
+
+/**
+ * @typedef {Object} Parallax
+ * @property {boolean} enabled
+ * @property {number} strength            0..2, 1 = default
+ * @property {string} [depthId]           asset id of the grayscale depth map (white = near)
+ * @property {'ai'|'estimate'|'exact'} [depthSource]
  */
 
 /**
@@ -44,7 +57,7 @@
  * @property {Scene[]} scenes
  */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const MIN_DURATION = 0.5;
 export const MAX_DURATION = 60;
 
@@ -93,6 +106,24 @@ export function createImageScene(over = {}) {
   };
 }
 
+/** @param {string[]} frames @param {Partial<Scene>} [over] @returns {Scene} */
+export function createSequenceScene(frames, over = {}) {
+  const seqFps = over.seqFps ?? 6;
+  return createImageScene({
+    type: 'sequence', frames, seqFps, blend: 0.85, loop: false, animation: 'zoom-in',
+    duration: Math.min(MAX_DURATION, Math.max(MIN_DURATION, frames.length / seqFps)), ...over,
+  });
+}
+
+/** Every asset a scene references (image, depth map, sequence frames). @param {Scene} s */
+export function sceneAssetIds(s) {
+  const ids = [];
+  if (s.assetId) ids.push(s.assetId);
+  if (s.parallax?.depthId) ids.push(s.parallax.depthId);
+  if (s.frames) ids.push(...s.frames);
+  return ids;
+}
+
 /** @param {Partial<Scene>} [over] @returns {Scene} */
 export function createTextScene(over = {}) {
   return createImageScene({
@@ -129,7 +160,7 @@ export function normalizeProject(raw) {
   };
   for (const s of Array.isArray(r.scenes) ? r.scenes : []) {
     if (!s || typeof s !== 'object') continue;
-    const type = s.type === 'text' ? 'text' : 'image';
+    const type = s.type === 'text' || s.type === 'sequence' ? s.type : 'image';
     // v1 (original scaffold) stored `image: dataUri` and had no transitions.
     const tr = s.transition && typeof s.transition === 'object' ? s.transition : {};
     /** @type {Scene} */
@@ -147,6 +178,21 @@ export function normalizeProject(raw) {
     };
     if (type === 'image') {
       scene.assetId = str(s.assetId);
+      scene.name = str(s.name);
+      const px = s.parallax && typeof s.parallax === 'object' ? s.parallax : null;
+      if (px) {
+        scene.parallax = {
+          enabled: !!px.enabled,
+          strength: num(px.strength, 0, 2, 1),
+          ...(str(px.depthId) ? { depthId: str(px.depthId) } : {}),
+          ...(oneOf(px.depthSource, ['ai', 'estimate', 'exact'], '') ? { depthSource: px.depthSource } : {}),
+        };
+      }
+    } else if (type === 'sequence') {
+      scene.frames = (Array.isArray(s.frames) ? s.frames : []).filter((f) => typeof f === 'string' && f);
+      scene.seqFps = num(s.seqFps, 0.5, 60, 6);
+      scene.blend = num(s.blend, 0, 1, 0.85);
+      scene.loop = !!s.loop;
       scene.name = str(s.name);
     } else {
       Object.assign(scene, {

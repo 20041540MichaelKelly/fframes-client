@@ -12,6 +12,8 @@ import { renderFrame } from '../render/canvas-renderer.js';
 import { resolveFrame, frameCount } from '../core/timeline.js';
 import { encodeMp4, CancelledError } from './pipeline.js';
 import { bitrateFor } from './codecs.js';
+import { sceneAssetIds } from '../core/model.js';
+import { layersKey } from '../render/parallax.js';
 
 /** @typedef {import('../core/model.js').Project} Project */
 /** @typedef {'worker'|'main'|'recorder'} Engine */
@@ -57,13 +59,13 @@ export async function detectEngine() {
 export class ExportJob extends EventTarget {
   /**
    * @param {Project} project
-   * @param {(id: string) => ImageBitmap | undefined} getBitmap
+   * @param {import('../io/assets.js').AssetStore} assets
    * @param {{quality?: 'standard'|'high'|'max', engine?: Engine}} [opts]
    */
-  constructor(project, getBitmap, opts = {}) {
+  constructor(project, assets, opts = {}) {
     super();
     this.project = structuredClone(project);
-    this.getBitmap = getBitmap;
+    this.assets = assets;
     this.quality = opts.quality ?? 'high';
     this.forcedEngine = opts.engine;
     this.cancelled = false;
@@ -82,6 +84,8 @@ export class ExportJob extends EventTarget {
   async run() {
     const p = this.project;
     if (!p.scenes.length) throw new Error('Add at least one scene first');
+    // Parallax layers are built lazily for preview; make sure they all exist before frame 0.
+    await Promise.all(p.scenes.filter((s) => s.parallax?.enabled).map((s) => this.assets.ensureLayers(s)));
     const engine = this.forcedEngine ?? (await detectEngine());
     const bitrate = bitrateFor(p.width, p.height, p.fps, this.quality);
     if (engine === 'worker') return this.runWorker(bitrate);
@@ -95,10 +99,19 @@ export class ExportJob extends EventTarget {
     // Clone bitmaps: the worker owns (and closes) its copies.
     /** @type {Record<string, ImageBitmap>} */
     const bitmaps = {};
+    /** @type {Record<string, import('../render/parallax.js').ParallaxLayer[]>} */
+    const layers = {};
     for (const s of p.scenes) {
-      const b = s.assetId ? this.getBitmap(s.assetId) : undefined;
-      if (b && s.assetId && !bitmaps[s.assetId]) bitmaps[s.assetId] = await createImageBitmap(b);
+      for (const id of sceneAssetIds(s)) {
+        const b = this.assets.bitmap(id);
+        if (b && !bitmaps[id]) bitmaps[id] = await createImageBitmap(b);
+      }
+      const L = s.parallax?.enabled ? this.assets.layerCache.get(layersKey(s)) : undefined;
+      if (L && !layers[layersKey(s)]) {
+        layers[layersKey(s)] = await Promise.all(L.map(async (l) => ({ ...l, bitmap: await createImageBitmap(l.bitmap) })));
+      }
     }
+    const transfer = [...Object.values(bitmaps), ...Object.values(layers).flat().map((l) => l.bitmap)];
     const worker = new Worker(new URL('./export.worker.js', import.meta.url), { type: 'module' });
     this.onCancel = () => worker.postMessage({ type: 'cancel' });
     try {
@@ -115,7 +128,7 @@ export class ExportJob extends EventTarget {
             });
           }
         };
-        worker.postMessage({ type: 'start', project: p, bitmaps, bitrate }, Object.values(bitmaps));
+        worker.postMessage({ type: 'start', project: p, bitmaps, layers, bitrate }, transfer);
       });
     } finally {
       worker.terminate();
@@ -135,7 +148,7 @@ export class ExportJob extends EventTarget {
       drawFrame: async (i) => {
         // Yield to the event loop ~every 50ms so the progress bar can paint.
         if (performance.now() - lastYield > 50) { await new Promise((r) => setTimeout(r)); lastYield = performance.now(); }
-        renderFrame(ctx, p, resolveFrame(p, i / p.fps), this.getBitmap);
+        renderFrame(ctx, p, resolveFrame(p, i / p.fps), this.assets);
         return canvas;
       },
       onProgress: (x) => this.progress(x),
@@ -167,7 +180,7 @@ export class ExportJob extends EventTarget {
     rec.start(250);
     for (let i = 0; i < total; i++) {
       if (this.cancelled) { rec.stop(); throw new CancelledError(); }
-      renderFrame(ctx, p, resolveFrame(p, i / p.fps), this.getBitmap);
+      renderFrame(ctx, p, resolveFrame(p, i / p.fps), this.assets);
       // MediaRecorder timestamps are wall-clock, so pace to real time.
       const due = t0 + ((i + 1) * 1000) / p.fps;
       await new Promise((r) => setTimeout(r, Math.max(0, due - performance.now())));

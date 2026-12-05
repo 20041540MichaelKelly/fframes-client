@@ -29,7 +29,8 @@ export function mountTimeline(root, session) {
         },
         title: `${i + 1}. ${s.type === 'text' ? s.text : s.caption || s.name || 'image'}`,
       }, h('span', null, String(i + 1)));
-      const asset = s.assetId ? session.assets.get(s.assetId) : undefined;
+      const firstId = s.type === 'sequence' ? s.frames?.[0] : s.assetId;
+      const asset = firstId ? session.assets.get(firstId) : undefined;
       if (asset) el.style.backgroundImage = `url("${asset.thumbUrl}")`;
       if (tl > 0) el.append(h('i.xf', { style: { width: `${(tl / s.duration) * 100}%` } }));
       return el;

@@ -36,3 +36,17 @@ test('round-trips a valid project unchanged', () => {
   const p = createProject({ name: 'x', title: 't' });
   assert.deepEqual(normalizeProject(JSON.parse(JSON.stringify(p))), p);
 });
+
+test('v3: sequence and parallax fields normalize and survive round-trips', () => {
+  const p = normalizeProject({ version: 3, scenes: [
+    { type: 'sequence', frames: ['a', 3, '', 'b'], seqFps: 999, blend: 2, loop: 1 },
+    { type: 'image', assetId: 'x', parallax: { enabled: 1, strength: 9, depthId: 'd', depthSource: 'bogus' } },
+  ] });
+  const [seq, img] = p.scenes;
+  assert.deepEqual(seq.frames, ['a', 'b']);
+  assert.equal(seq.seqFps, 60);
+  assert.equal(seq.blend, 1);
+  assert.equal(seq.loop, true);
+  assert.deepEqual(img.parallax, { enabled: true, strength: 2, depthId: 'd' });
+  assert.deepEqual(normalizeProject(JSON.parse(JSON.stringify(p))), p);
+});
