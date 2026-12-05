@@ -69,11 +69,31 @@ openInput.onchange = async () => {
   }
 };
 
+let sampleBusy = false;
 async function loadSample() {
+  if (sampleBusy) return;
+  sampleBusy = true;
   const fmt = params.get('format');
   const size = fmt && PRESETS[Object.keys(PRESETS).find((k) => k.startsWith(fmt)) ?? ''];
-  session.load(await sampleProject(session.assets, size ?? [1920, 1080]));
-  toast('Sample project loaded', 'ok');
+  // The sample paints 24 images procedurally: show real progress, not a frozen screen.
+  const bar = h('i');
+  const label = h('span', null, 'Painting sample scenes…');
+  const overlay = h('div.busy-overlay', { role: 'status', 'aria-live': 'polite' },
+    h('div.busy-card', null, label, h('div.bar', null, bar)));
+  document.body.append(overlay);
+  try {
+    const p = await sampleProject(session.assets, size ?? [1920, 1080], (d, t) => {
+      bar.style.width = `${Math.round((d / t) * 100)}%`;
+      label.textContent = `Painting sample scenes… ${d}/${t}`;
+    });
+    session.load(p);
+    toast('Sample project loaded', 'ok');
+  } catch (e) {
+    toast(`Couldn't build the sample: ${e instanceof Error ? e.message : e}`, 'error');
+  } finally {
+    overlay.remove();
+    sampleBusy = false;
+  }
 }
 
 // ── drag & drop images anywhere ──
@@ -87,8 +107,12 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   dragDepth = 0;
   document.body.classList.remove('dropping');
-  const n = await session.addImages([...(e.dataTransfer?.files ?? [])]);
-  toast(n ? `Added ${n} image${n > 1 ? 's' : ''}` : 'No images in that drop', n ? 'ok' : 'error');
+  const files = [...(e.dataTransfer?.files ?? [])];
+  const busy = toast(`Adding ${files.length} file${files.length > 1 ? 's' : ''}…`, 'info', 60_000);
+  const { added, failed } = await session.addImages(files);
+  busy.remove();
+  if (added) toast(`Added ${added} image${added > 1 ? 's' : ''}`, 'ok');
+  if (failed.length || !added) toast(failed.length ? `Couldn't read ${failed.length} file${failed.length > 1 ? 's' : ''}: try JPEG or PNG` : 'No images in that drop', 'error');
 });
 
 // ── keyboard ──

@@ -50,3 +50,10 @@ test('v3: sequence and parallax fields normalize and survive round-trips', () =>
   assert.deepEqual(img.parallax, { enabled: true, strength: 2, depthId: 'd' });
   assert.deepEqual(normalizeProject(JSON.parse(JSON.stringify(p))), p);
 });
+
+import { looksLikeImage } from '../web/src/io/assets.js';
+test('looksLikeImage accepts phone-picker quirks, rejects obvious non-images', () => {
+  const f = (name, type) => ({ name, type });
+  for (const ok of [f('a.jpg', 'image/jpeg'), f('IMG_1234', ''), f('IMG_1234', 'application/octet-stream'), f('x.HEIC', ''), f('p.png', 'application/octet-stream')]) assert.ok(looksLikeImage(ok), JSON.stringify(ok));
+  for (const no of [f('notes.txt', 'text/plain'), f('doc.pdf', 'application/pdf'), f('clip.mp4', 'video/mp4')]) assert.ok(!looksLikeImage(no), JSON.stringify(no));
+});

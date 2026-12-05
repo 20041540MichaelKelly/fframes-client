@@ -254,8 +254,12 @@ const DAY_TO_NIGHT = [
 /**
  * @param {import('./assets.js').AssetStore} assets
  * @param {[number, number]} [size]
+ * @param {(done: number, total: number) => void} [onProgress]
  */
-export async function sampleProject(assets, size = [1920, 1080]) {
+export async function sampleProject(assets, size = [1920, 1080], onProgress = () => {}) {
+  const TOTAL = 24;
+  let done = 0;
+  const tick = async () => { onProgress(++done, TOTAL); await new Promise((r) => setTimeout(r, 0)); };
   /** @param {string} name @param {Look} look @param {number} seed */
   const add = async (name, look, seed) => {
     const { image, depth, motionMask } = await paintScene(look, 1800, seed);
@@ -265,6 +269,7 @@ export async function sampleProject(assets, size = [1920, 1080]) {
       mask: await assets.add(motionMask, `${name}.mask.png`),
     };
     const px = readPixels(/** @type {ImageBitmap} */ (assets.bitmap(ids.depth)));
+    await tick();
     return { ...ids, focus: focusFromDepth(px.data, px.w, px.h) };
   };
   const dawn = await add('dawn', LOOKS.dawn, 11);
@@ -277,6 +282,7 @@ export async function sampleProject(assets, size = [1920, 1080]) {
   for (let i = 0; i < 20; i++) {
     const { image } = await paintScene(lerpLook(DAY_TO_NIGHT, i / 19), 1400, 41);
     frames.push(await assets.add(image, `timelapse-${String(i + 1).padStart(2, '0')}.jpg`));
+    await tick();
   }
 
   /** @param {{img: string, depth: string}} a @param {number} strength */

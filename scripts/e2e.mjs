@@ -33,10 +33,14 @@ try {
     assert.equal(await page.locator('.badge', { hasText: '▶ 20' }).count(), 1);
   });
 
-  await step('selecting a scene seeks the playhead to it', async () => {
+  await step('selecting a scene seeks the playhead into it', async () => {
     await page.locator('.scene').nth(2).click();
-    const t = await page.evaluate(() => window.fframes.session.time);
-    assert.ok(t > 5 && t < 8, `time ${t}`);
+    const r = await page.evaluate(async () => {
+      const { sceneStarts } = await import('./src/core/timeline.js');
+      const s = window.fframes.session, i = 2, st = sceneStarts(s.project)[i];
+      return { t: s.time, start: st, end: st + s.project.scenes[i].duration };
+    });
+    assert.ok(r.t > r.start && r.t < r.end, `playhead ${r.t} inside scene 3 [${r.start}, ${r.end}]`);
   });
 
   await step('editing a caption updates the document; undo reverts it', async () => {
@@ -70,6 +74,22 @@ try {
     return out;
   });
   const files = pngs.map((b, i) => ({ name: `frame-${i + 1}.png`, mimeType: 'image/png', buffer: Buffer.from(b) }));
+
+  await step('adding images: tap opens the picker; no-type files work; bad files are reported', async () => {
+    const before = await page.locator('.scene').count();
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.locator('label.button[title="Add photos as scenes"]').click(),
+    ]);
+    await chooser.setFiles([
+      { name: 'IMG_1234', mimeType: '', buffer: files[0].buffer },          // phone picker: no type, no extension
+      { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) },
+    ]);
+    await page.waitForFunction((n) => document.querySelectorAll('.scene').length === n + 1, before);
+    await page.locator('.toast.error', { hasText: "Couldn't read" }).waitFor();
+    await page.evaluate(() => { const s = window.fframes.session; s.removeScene(s.selectedId); });
+    await page.waitForFunction((n) => document.querySelectorAll('.scene').length === n, before);
+  });
 
   await step('image sequence: 3 stills become one blended scene', async () => {
     await page.locator('#left input[type=file]').nth(1).setInputFiles(files);

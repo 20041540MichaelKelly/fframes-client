@@ -47,14 +47,15 @@ export const fmtTime = (/** @type {number} */ s) => {
 export const fmtBytes = (/** @type {number} */ b) =>
   b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(2)} MB`;
 
-/** Non-blocking toast. @param {string} msg @param {'info'|'error'|'ok'} [kind] */
-export function toast(msg, kind = 'info') {
+/** Non-blocking toast; returns its element so callers can dismiss it early. @param {string} msg @param {'info'|'error'|'ok'} [kind] @param {number} [ms] */
+export function toast(msg, kind = 'info', ms = kind === 'error' ? 5000 : 2800) {
   let host = document.getElementById('toasts');
   if (!host) { host = h('div#toasts'); document.body.append(host); }
-  const t = h(`div.toast.${kind}`, { role: 'status' }, msg);
+  const t = h(`div.toast.${kind}`, { role: kind === 'error' ? 'alert' : 'status' }, msg);
   host.append(t);
-  setTimeout(() => t.classList.add('out'), 2800);
-  setTimeout(() => t.remove(), 3300);
+  setTimeout(() => t.classList.add('out'), ms);
+  setTimeout(() => t.remove(), ms + 500);
+  return t;
 }
 
 /** Debounce. @template {(...a: any[]) => void} F @param {F} fn @param {number} ms */

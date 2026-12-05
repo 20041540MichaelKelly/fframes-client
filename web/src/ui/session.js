@@ -8,8 +8,8 @@ import { Store } from '../core/store.js';
 import { createProject, createImageScene, createTextScene, createSequenceScene, sceneAssetIds, uid, normalizeProject } from '../core/model.js';
 import { estimateDepth, focusFromDepth, readPixels } from '../io/depth.js';
 import { skyMaskFromDepth } from '../render/living.js';
-import { totalDuration, sceneStarts, sceneIndexAt } from '../core/timeline.js';
-import { AssetStore } from '../io/assets.js';
+import { totalDuration, sceneStarts, sceneIndexAt, transitionLen } from '../core/timeline.js';
+import { AssetStore, looksLikeImage } from '../io/assets.js';
 
 /** @typedef {import('../core/model.js').Project} Project */
 /** @typedef {import('../core/model.js').Scene} Scene */
@@ -44,7 +44,13 @@ export class Session extends EventTarget {
     this.selectedId = id;
     if (o.seek && id) {
       const i = this.project.scenes.findIndex((s) => s.id === id);
-      if (i >= 0) this.seek(sceneStarts(this.project)[i] + 0.001);
+      if (i >= 0) {
+        // Land on a representative frame: past the incoming transition and the
+        // title fade-in, so a selected title card never looks blank.
+        const s = this.project.scenes[i];
+        const tIn = i > 0 ? transitionLen(this.project, i - 1) : 0;
+        this.seek(sceneStarts(this.project)[i] + Math.min(s.duration * 0.6, tIn + 1.0));
+      }
     }
     this.dispatchEvent(new Event('select'));
   }
@@ -69,21 +75,28 @@ export class Session extends EventTarget {
 
   // ───────────── actions (all document edits go through the store) ─────────────
 
-  /** @param {File[]} files */
-  async addImages(files) {
-    const images = files.filter((f) => f.type.startsWith('image/'));
+  /**
+   * Add photos as scenes. Never fails silently: returns what was added and
+   * what couldn't be read, so the UI can say so.
+   * @param {File[]} files @param {(done: number, total: number) => void} [onProgress]
+   * @returns {Promise<{added: number, failed: string[]}>}
+   */
+  async addImages(files, onProgress) {
+    const images = files.filter(looksLikeImage);
+    const failed = files.filter((f) => !looksLikeImage(f)).map((f) => f.name);
     /** @type {Scene[]} */ const scenes = [];
-    for (const f of images) {
+    for (const [i, f] of images.entries()) {
+      onProgress?.(i, images.length);
       try {
-        const assetId = await this.assets.add(f, f.name);
+        const assetId = await this.assets.add(f, f.name || `photo-${i + 1}.jpg`);
         scenes.push(createImageScene({ assetId, name: f.name }));
       } catch (e) {
         console.warn('[fframes] could not decode', f.name, e);
+        failed.push(f.name || 'image');
       }
     }
-    if (!scenes.length) return 0;
-    this.insertScenes(scenes);
-    return scenes.length;
+    if (scenes.length) this.insertScenes(scenes);
+    return { added: scenes.length, failed };
   }
 
   addTextScene() { this.insertScenes([createTextScene()]); }
@@ -94,7 +107,7 @@ export class Session extends EventTarget {
    * @param {File[]} files @param {number} [fps]
    */
   async addSequence(files, fps = 6) {
-    const images = files.filter((f) => f.type.startsWith('image/'))
+    const images = files.filter(looksLikeImage)
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (images.length < 2) return 0;
     const ids = [];

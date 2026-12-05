@@ -86,13 +86,11 @@ export class AssetStore extends EventTarget {
    * @param {Blob} blob @param {string} [name] @param {string} [id]
    */
   async add(blob, name = 'image', id = uid('a')) {
-    let bitmap = await createImageBitmap(blob);
-    const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-    if (scale < 1) {
-      const w = Math.round(bitmap.width * scale), h = Math.round(bitmap.height * scale);
-      const resized = await createImageBitmap(bitmap, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
-      bitmap.close();
-      bitmap = resized;
+    const { bitmap, resized } = await decodeImage(blob);
+    // Store a portable copy if we shrank it, or if the original format may not
+    // decode everywhere (HEIC, TIFF…): exports, the SVG path and saved
+    // projects then work in any browser.
+    if (resized || !/^image\/(jpeg|png|webp|gif)$/.test(blob.type)) {
       blob = await bitmapToBlob(bitmap, blob.type === 'image/png' ? 'image/png' : 'image/jpeg');
     }
     const asset = { id, name, blob, bitmap, thumbUrl: URL.createObjectURL(blob) };
@@ -127,6 +125,61 @@ export class AssetStore extends EventTarget {
 
   clear() { this.gc(new Set()); }
 }
+
+/**
+ * Decode any image the browser can show, robustly:
+ *  - via an <img> element first: honours EXIF orientation (phone photos
+ *    aren't sideways) and decodes HEIC where the browser supports it;
+ *  - downscales while drawing, so a 48-megapixel photo never needs a
+ *    full-size bitmap (which can exhaust a phone's memory);
+ *  - falls back to createImageBitmap where <img> isn't available (workers).
+ * @param {Blob} blob @returns {Promise<{bitmap: ImageBitmap, resized: boolean}>}
+ */
+export async function decodeImage(blob) {
+  if (typeof Image !== 'undefined') {
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      await img.decode();
+      const W = img.naturalWidth, H = img.naturalHeight;
+      if (!W || !H) throw new Error('empty image');
+      const k = Math.min(1, MAX_EDGE / Math.max(W, H));
+      const w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+      const c = new OffscreenCanvas(w, h);
+      const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (c.getContext('2d'));
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, w, h);
+      return { bitmap: await createImageBitmap(c), resized: k < 1 };
+    } catch (e) {
+      // fall through to createImageBitmap, which some formats only decode there
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  let bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  const k = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+  if (k < 1) {
+    const r = await createImageBitmap(bitmap, { resizeWidth: Math.round(bitmap.width * k), resizeHeight: Math.round(bitmap.height * k), resizeQuality: 'high' });
+    bitmap.close();
+    bitmap = r;
+  }
+  return { bitmap, resized: k < 1 };
+}
+
+/**
+ * Could this file be an image? Be generous: phone pickers and in-app browsers
+ * often report an empty type or "application/octet-stream" (no extension),
+ * so anything not clearly another kind of file is worth a decode attempt —
+ * a failed decode is reported to the user, never silently dropped.
+ * @param {File} f
+ */
+export const looksLikeImage = (f) => {
+  if (f.type.startsWith('image/')) return true;
+  if (/\.(jpe?g|png|webp|gif|heic|heif|avif|bmp|tiff?)$/i.test(f.name)) return true;
+  return !f.type || f.type === 'application/octet-stream';
+};
 
 /** @param {Blob} blob @returns {Promise<string>} */
 export function blobToDataUrl(blob) {

@@ -132,12 +132,12 @@ dialog h2 { font-size: 16px; color: var(--text); text-transform: none; letter-sp
 /* ── drop + toasts ── */
 .dropzone { position: fixed; inset: 0; display: none; place-items: center; background: rgba(124,92,255,0.18); border: 3px dashed var(--accent); z-index: 50; pointer-events: none; font-size: 22px; font-weight: 700; }
 body.dropping .dropzone { display: grid; }
-#toasts { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 60; pointer-events: none; } /* never block the timeline */
+#toasts { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 60; pointer-events: none; } /* never block the timeline */
 .toast { background: #23232f; border: 1px solid var(--line); padding: 8px 14px; border-radius: 99px; font-size: 13px; animation: rise 0.2s ease-out; transition: opacity 0.4s; }
 .toast.ok { border-color: color-mix(in srgb, var(--ok) 60%, transparent); }
 .toast.error { border-color: var(--danger); }
 .toast.out { opacity: 0; }
-@keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+@keyframes rise { from { transform: translateY(-8px); opacity: 0; } }
 
 /* ── responsive ── */
 @media (max-width: 1100px) { .layout { grid-template-columns: 240px 1fr 280px; } }
@@ -165,3 +165,14 @@ button.sm { padding: 3px 8px; font-size: 12px; }
 .block .resize[data-dur]::after { content: attr(data-dur); position: absolute; right: 8px; top: -26px; background: var(--accent); color: #fff; font: 600 11px ui-monospace, monospace; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
 .block { overflow: visible; }
 .timeline.resizing { cursor: ew-resize; }
+
+/* visually hidden but still tappable/focusable (file inputs inside <label> buttons) */
+.vh { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; opacity: 0; }
+label.button { justify-content: center; position: relative; flex: 1; }
+label.button:focus-within { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
+/* busy overlay (sample generation) */
+.busy-overlay { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(8,8,12,0.55); backdrop-filter: blur(2px); }
+.busy-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 20px; min-width: min(320px, 86vw); display: grid; gap: 10px; font-weight: 600; }
+.busy-card .bar { height: 6px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.busy-card .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #d6336c); transition: width 0.15s; }

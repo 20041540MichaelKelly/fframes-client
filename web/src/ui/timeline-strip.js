@@ -49,7 +49,10 @@ export function mountTimeline(root, session) {
           ...(s.type === 'text' ? { background: `linear-gradient(90deg, ${s.bg1}, ${s.bg2})` } : {}),
         },
         title: `${i + 1}. ${s.type === 'text' ? s.text : s.caption || s.name || 'image'}`,
-      }, h('span', null, String(i + 1)));
+      }, h('span', {
+        // Sit the number just after the incoming transition, which the previous block overlaps.
+        style: { left: `calc(${((i > 0 ? transitionLen(p, i - 1) : 0) / s.duration) * 100}% + 5px)` },
+      }, String(i + 1)));
       const firstId = s.type === 'sequence' ? s.frames?.[0] : s.assetId;
       const asset = firstId ? session.assets.get(firstId) : undefined;
       if (asset) el.style.backgroundImage = `url("${asset.thumbUrl}")`;
