@@ -137,9 +137,10 @@ On a desktop with a hardware encoder it is much faster. The preview renders a 10
 
 ## Roadmap
 
+fframes-client stays **100% client-side**. There's no server component, and nothing you add is uploaded.
+
 - Background music / voice-over track (AudioEncoder → AAC/Opus in the muxer)
 - VP9 / AV1 output and WebM muxing
-- Per-segment offload: send scene ranges to an edge worker running the WASM crate natively
 - Text animation presets and Lottie overlays
 
 ## Contributing
