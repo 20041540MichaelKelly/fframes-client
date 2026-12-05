@@ -60,3 +60,18 @@ test('focus from depth finds the nearest region', () => {
   const f = focusFromDepth(a, w, h);
   assert.ok(f.x > 0.7 && f.y > 0.6, JSON.stringify(f));
 });
+
+test('mask-aware sampling: a bright object outside the mask never smears into it', () => {
+  const w = 40, h = 4, src = new Uint8ClampedArray(w * h * 4), mask = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w;
+    const bright = x < 10;                         // the "sun", outside the mask
+    src.set(bright ? [255, 255, 255, 255] : [20, 40, 80, 255], i * 4);
+    mask[i] = x >= 10 ? 1 : 0;
+  }
+  // Content flows right, so moving pixels sample from the left — towards the sun.
+  for (const tau of [0.3, 1, 1.7]) {
+    const out = eulerLoop(src, mask, 6, 0, tau, 2, w, h, new Uint8ClampedArray(w * h * 4));
+    for (let x = 10; x < 30; x++) assert.ok(out[(1 * w + x) * 4] < 60, `x=${x} τ=${tau} got ${out[(1 * w + x) * 4]}`);
+  }
+});

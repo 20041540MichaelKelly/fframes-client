@@ -68,3 +68,13 @@ test('occlusion-aware fusion takes hidden regions from the frame that sees them'
   assert.ok(Math.abs(out[10 * 4] - 107) < 10, `x=10 mostly from B, got ${out[10 * 4]}`);
   assert.ok(out[10 * 4 + 1] < 30, 'little foreground bleeds in');
 });
+
+test('sub-pixel flow: recovers fractional shifts', () => {
+  const w = 160, h = 120;
+  const pat = (ox) => { const g = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = x - ox; g[y * w + x] = 128 + 50 * Math.sin(u * 0.21 + y * 0.05) + 35 * Math.cos(u * 0.083 - y * 0.17) + 20 * Math.sin((u + 2 * y) * 0.031); } return g; };
+  for (const shift of [2.5, 3.3, 1.7]) {
+    const { fx } = estimateFlow(pat(0), pat(shift), w, h);
+    const m = median(fx);
+    assert.ok(Math.abs(m - shift) < 0.3, `shift ${shift}: got ${m.toFixed(2)}`);
+  }
+});

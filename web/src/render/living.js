@@ -38,19 +38,31 @@ export function eulerLoop(src, mask, vx, vy, tau, L, w, h, out) {
         out[o] = src[o]; out[o + 1] = src[o + 1]; out[o + 2] = src[o + 2]; out[o + 3] = 255;
         continue;
       }
-      let r = 0, g = 0, b = 0;
+      let r = 0, g = 0, b = 0, wsum = 0;
       for (let k = 0; k < 2; k++) {
-        const wk = k === 0 ? 1 - alpha : alpha;
+        let wk = k === 0 ? 1 - alpha : alpha;
         if (wk <= 0) continue;
         let sx = x - (k === 0 ? d0x : d1x) * m, sy = y - (k === 0 ? d0y : d1y) * m;
         sx = sx < 0 ? 0 : sx > xm ? xm : sx; sy = sy < 0 ? 0 : sy > ym ? ym : sy;
         const x0 = sx | 0, y0 = sy | 0, tx = sx - x0, ty = sy - y0;
+        // Mask-aware sampling: only fluid may flow into fluid. A copy whose
+        // source lies outside the mask (the sun, a lamp, a shoreline) is
+        // down-weighted, so static objects never smear into the motion.
+        const ms = mask[y0 * w + x0];
+        wk *= ms >= 0.6 ? 1 : ms <= 0.1 ? 0 : (ms - 0.1) / 0.5;
+        if (wk <= 0) continue;
+        wsum += wk;
         const p = y0 * stride + x0 * 4;
         const w00 = (1 - tx) * (1 - ty) * wk, w10 = tx * (1 - ty) * wk, w01 = (1 - tx) * ty * wk, w11 = tx * ty * wk;
         r += src[p] * w00 + src[p + 4] * w10 + src[p + stride] * w01 + src[p + stride + 4] * w11;
         g += src[p + 1] * w00 + src[p + 5] * w10 + src[p + stride + 1] * w01 + src[p + stride + 5] * w11;
         b += src[p + 2] * w00 + src[p + 6] * w10 + src[p + stride + 2] * w01 + src[p + stride + 6] * w11;
       }
+      if (wsum < 1e-3) {
+        out[o] = src[o]; out[o + 1] = src[o + 1]; out[o + 2] = src[o + 2]; out[o + 3] = 255;
+        continue;
+      }
+      r /= wsum; g /= wsum; b /= wsum;
       out[o] = r; out[o + 1] = g; out[o + 2] = b; out[o + 3] = 255;
     }
   }

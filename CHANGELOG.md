@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-05
+Quality and speed improvements to existing features.
+### Added
+- **Parallel export** across CPU cores: a pool of render workers draws frames concurrently while the main thread encodes them in order. Optical flows are computed once and shared with every worker. Measured 1.56× faster with 2 workers on a 2-core machine (40 vs 26 fps); it uses up to 6 workers on bigger machines. The new `--workers N` flag for `scripts/render.mjs` uses it.
+- **Drag to resize scenes** on the timeline: drag a block's right edge, with a live duration readout. One drag is one undo step.
+
+### Changed
+- **Living motion is mask-aware.** Each advected copy only samples from inside the motion mask, so static bright objects (sun, lamps, shorelines) can no longer smear into the moving area. This removes the main limitation listed in v0.6.0.
+- **Sub-pixel optical flow**: a parabolic fit of the matching cost removes 1-px quantisation, so morphs no longer wobble. Fractional shifts are recovered to within 0.3 px in tests.
+- **Depth-adaptive parallax layers**: 1-D k-means on the depth histogram places layer cuts between surfaces instead of at fixed 1/6 steps. A silhouette guard band (eroded / dilated depth) keeps anti-aliased edge pixels from riding along as outlines.
+
+### Fixed
+- Living motion on a 3D-parallax scene could leave black blocks at the frame edge when exporting below 1080p (resampled frame drawn at the wrong size). This affected the v0.6.0 sample video.
+- Toast notifications no longer block clicks on the timeline beneath them.
+
 ## [0.6.0] - 2026-12-05
 Research-driven release. See [docs/RESEARCH.md](docs/RESEARCH.md) for the papers behind each feature.
 ### Added
@@ -61,7 +76,8 @@ Research-driven release. See [docs/RESEARCH.md](docs/RESEARCH.md) for the papers
 ### Fixed
 - Issues in the original scaffold: broken heredocs, missing template literals, an empty Rust `render_frame`, a TDZ bug in `main.ts`, and the codec probed at the wrong resolution.
 
-[Unreleased]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.3.0...v0.4.0

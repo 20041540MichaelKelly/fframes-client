@@ -42,8 +42,9 @@ through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no ru
 | **Text** | Per-scene captions (top/center/bottom), auto-wrapped; project title overlay; progress bar |
 | **Formats** | 9:16 Story, 16:9 HD/720p, 1:1, 4:5; 24–60 fps; the type scale adapts to the frame |
 | **Export** | WebCodecs H.264 → built-in MP4 muxer (fast-start). H.264 level is picked from size × fps, hardware is tried before software. Cancellable, with live fps and ETA |
-| **Fallbacks** | Worker → main-thread WebCodecs → MediaRecorder WebM, chosen automatically |
-| **Editing** | Undo/redo with coalesced slider drags, IndexedDB autosave, portable `.fframes.json` save/open |
+| **Parallel export** | Renders frames on several CPU cores at once (a pool of workers) and encodes them in order |
+| **Fallbacks** | Worker pool → single worker → main-thread WebCodecs → MediaRecorder WebM, chosen automatically |
+| **Editing** | Drag scene edges on the timeline to change their length, undo/redo with coalesced drags, IndexedDB autosave, portable `.fframes.json` save/open |
 | **Renderers** | Canvas2D (default), SVG (fframes template parity), resvg-WASM with SIMD (optional) |
 | **Automation** | Headless CLI render through the real app (`scripts/render.mjs`) |
 | **Installable** | PWA with offline service worker; the installed app opens `.fframes.json` files |

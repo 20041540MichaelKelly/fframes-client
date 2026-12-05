@@ -124,6 +124,8 @@ export function estimateFlow(A, B, w, h, { levels = 4, radius = 2, patch = 2, sm
     // The coarsest level has no prediction yet, so search wider there.
     const R = l === pyrA.length - 1 ? radius * 2 : radius;
     const nx = new Float32Array(lw * lh), ny = new Float32Array(lw * lh);
+    const side = 2 * R + 1;
+    const cost = new Float32Array(side * side);
     for (let y = 0; y < lh; y++) {
       for (let x = 0; x < lw; x++) {
         const i = y * lw + x;
@@ -144,10 +146,26 @@ export function estimateFlow(A, B, w, h, { levels = 4, radius = 2, patch = 2, sm
               }
             }
             ssd += lambda * (dx * dx + dy * dy);
+            cost[(dy + R) * side + (dx + R)] = ssd;
             if (ssd < best) { best = ssd; bx = cx; by = cy; }
           }
         }
-        nx[i] = bx; ny[i] = by;
+        // Sub-pixel refinement: fit a parabola through the cost at the best
+        // integer offset and its two neighbours on each axis. Removes the
+        // 1-px quantisation that makes morphs wobble.
+        const ix = bx - px + R, iy = by - py + R;
+        let sx = 0, sy = 0;
+        if (ix > 0 && ix < side - 1) {
+          const l = cost[iy * side + ix - 1], c = cost[iy * side + ix], r = cost[iy * side + ix + 1];
+          const d = l - 2 * c + r;
+          if (d > 1e-9) sx = Math.max(-0.5, Math.min(0.5, (l - r) / (2 * d)));
+        }
+        if (iy > 0 && iy < side - 1) {
+          const u = cost[(iy - 1) * side + ix], c = cost[iy * side + ix], dn = cost[(iy + 1) * side + ix];
+          const d = u - 2 * c + dn;
+          if (d > 1e-9) sy = Math.max(-0.5, Math.min(0.5, (u - dn) / (2 * d)));
+        }
+        nx[i] = bx + sx; ny[i] = by + sy;
       }
     }
     fx = blur(nx, lw, lh, 1);

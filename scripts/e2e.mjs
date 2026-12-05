@@ -118,6 +118,30 @@ try {
     await page.keyboard.press('Delete');
   });
 
+  await step('timeline: dragging a block edge resizes the scene (one undo step)', async () => {
+    await page.locator('.scene').nth(1).click();
+    const before = await page.evaluate(() => window.fframes.session.selected.duration);
+    const handle = page.locator('.block.selected .resize');
+    const box = await handle.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.up();
+    const after = await page.evaluate(() => window.fframes.session.selected.duration);
+    assert.ok(after > before + 0.3, `duration grew: ${before} → ${after}`);
+    await page.keyboard.press('Control+z');
+    assert.equal(await page.evaluate(() => window.fframes.session.selected.duration), before, 'single undo restores it');
+  });
+
+  await step('parallel export pool (2 workers) produces a valid MP4', async () => {
+    const r = await page.evaluate(async () => {
+      const res = await window.fframes.exportVideo({ engine: 'pool', workers: 2, quality: 'standard' });
+      return { engine: res.engine, head: String.fromCharCode(...res.bytes.subarray(4, 8)), frames: res.frames };
+    });
+    assert.equal(r.engine, 'pool');
+    assert.equal(r.head, 'ftyp');
+  });
+
   await step('SVG backend renders without errors', async () => {
     await page.selectOption('#backend', 'svg');
     await page.evaluate(() => window.fframes.session.seek(4));

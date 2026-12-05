@@ -66,24 +66,102 @@ export function pushPull(rgb, wt, w, h) {
 }
 
 /**
+ * Separable min/max filter (square window of radius r). Used to give depth
+ * silhouettes a "no man's land": anti-aliased edge pixels mix foreground and
+ * background colour, so they must not travel with either layer.
+ * @param {Float32Array} a @param {number} w @param {number} h @param {number} r @param {boolean} max
+ */
+export function rankFilter(a, w, h, r, max) {
+  if (r <= 0) return a;
+  const pick = max ? Math.max : Math.min;
+  const tmp = new Float32Array(a.length), out = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = a[y * w + x];
+      for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) v = pick(v, a[y * w + k]);
+      tmp[y * w + x] = v;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let v = tmp[y * w + x];
+      for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) v = pick(v, tmp[k * w + x]);
+      out[y * w + x] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Choose depth bands that follow the scene: 1-D k-means (Lloyd) on the depth
+ * histogram, initialised at quantiles. Cuts land in the gaps *between*
+ * surfaces (sky | far ridge | near ridge) instead of slicing through a
+ * smooth slope at fixed 1/N steps, so each layer is one coherent surface and
+ * the "cardboard cut-out" stepping inside a surface disappears.
+ * @param {Float32Array} depth 0..1 @param {number} n
+ * @returns {{cuts: number[], centers: number[]}} cuts[0] = 0; layer k spans [cuts[k], cuts[k+1])
+ */
+export function depthBands(depth, n) {
+  const B = 256, hist = new Float64Array(B);
+  for (let i = 0; i < depth.length; i++) hist[Math.min(B - 1, Math.max(0, Math.round(depth[i] * (B - 1))))]++;
+  const total = depth.length;
+  // Quantile initialisation.
+  let centers = [];
+  let acc = 0, b = 0;
+  for (let k = 0; k < n; k++) {
+    const target = ((k + 0.5) / n) * total;
+    while (b < B - 1 && acc + hist[b] < target) acc += hist[b++];
+    centers.push(b / (B - 1));
+  }
+  for (let iter = 0; iter < 20; iter++) {
+    const sum = new Float64Array(n), cnt = new Float64Array(n);
+    for (let v = 0; v < B; v++) {
+      if (!hist[v]) continue;
+      const d = v / (B - 1);
+      let best = 0;
+      for (let k = 1; k < n; k++) if (Math.abs(d - centers[k]) < Math.abs(d - centers[best])) best = k;
+      sum[best] += d * hist[v];
+      cnt[best] += hist[v];
+    }
+    const next = centers.map((c, k) => (cnt[k] ? sum[k] / cnt[k] : c));
+    if (next.every((c, k) => Math.abs(c - centers[k]) < 1e-4)) { centers = next; break; }
+    centers = next;
+  }
+  // Merge duplicates (e.g. a scene with only two depths) and sort.
+  centers = [...new Set(centers.map((c) => Math.round(c * 1000) / 1000))].sort((a, z) => a - z);
+  const cuts = [0];
+  for (let k = 1; k < centers.length; k++) cuts.push((centers[k - 1] + centers[k]) / 2);
+  return { cuts, centers };
+}
+
+/**
  * Slice an RGBA image into N cumulative depth layers with inpainted holes.
  * @param {Uint8ClampedArray} rgba @param {Float32Array} depth 0..1, 1 = near
  * @param {number} w @param {number} h @param {number} [n]
+ * @param {number} [edge] silhouette guard band in px: near layers shrink by
+ *   this much (eroded depth decides alpha) and far layers don't trust colours
+ *   within it (dilated depth decides what is "known"), so mixed edge pixels
+ *   are re-synthesised instead of riding along as a bright/dark outline.
  * @returns {{rgba: Uint8ClampedArray, depth: number}[]}  back (far) to front (near)
  */
-export function sliceLayers(rgba, depth, w, h, n = DEFAULT_LAYERS) {
+export function sliceLayers(rgba, depth, w, h, n = DEFAULT_LAYERS, edge = 0) {
   const px = w * h;
-  const feather = 0.35 / n;
+  const { cuts, centers } = depthBands(depth, n);
+  const dKnown = rankFilter(depth, w, h, edge, true);   // dilated near → wider holes
+  const dAlpha = rankFilter(depth, w, h, edge, false);  // eroded near → tighter silhouettes
+  n = centers.length;
   const out = [];
   for (let k = 0; k < n; k++) {
-    const lo = k / n, hi = (k + 1) / n;
+    const lo = cuts[k], hi = k + 1 < n ? cuts[k + 1] : Infinity;
+    // Soft edge, but never wider than a fraction of the neighbouring bands.
+    const feather = Math.min(0.35 / n, 0.3 * (lo - (cuts[k - 1] ?? 0)) || 0.35 / n, hi === Infinity ? 1 : 0.3 * (hi - lo));
     const rgb = new Float32Array(px * 3);
     const wt = new Float32Array(px);
     // Known colours: only this layer's own depth band. Nearer pixels are the
     // holes to fill; using just the band (not the sky behind it) means a
     // revealed area continues the surface it belongs to instead of glowing.
     for (let i = 0; i < px; i++) {
-      if ((k === n - 1 || depth[i] < hi) && (k === 0 || depth[i] >= lo)) {
+      if ((k === n - 1 || dKnown[i] < hi) && (k === 0 || depth[i] >= lo)) {
         wt[i] = 1;
         rgb[i * 3] = rgba[i * 4]; rgb[i * 3 + 1] = rgba[i * 4 + 1]; rgb[i * 3 + 2] = rgba[i * 4 + 2];
       }
@@ -92,9 +170,9 @@ export function sliceLayers(rgba, depth, w, h, n = DEFAULT_LAYERS) {
     const layer = new Uint8ClampedArray(px * 4);
     for (let i = 0; i < px; i++) {
       layer[i * 4] = rgb[i * 3]; layer[i * 4 + 1] = rgb[i * 3 + 1]; layer[i * 4 + 2] = rgb[i * 3 + 2];
-      layer[i * 4 + 3] = k === 0 ? 255 : 255 * smoothstep(lo - feather, lo + feather, depth[i]);
+      layer[i * 4 + 3] = k === 0 ? 255 : 255 * smoothstep(lo - feather, lo + feather, dAlpha[i]);
     }
-    out.push({ rgba: layer, depth: (lo + hi) / 2 });
+    out.push({ rgba: layer, depth: centers[k] });
   }
   return out;
 }
@@ -150,7 +228,7 @@ export async function buildParallaxLayers(image, depthMap, n = DEFAULT_LAYERS) {
   const depth = new Float32Array(w * h);
   for (let i = 0; i < depth.length; i++) depth[i] = dd[i * 4] / 255;
 
-  const layers = sliceLayers(rgba, depth, w, h, n);
+  const layers = sliceLayers(rgba, depth, w, h, n, Math.max(1, Math.round(Math.max(w, h) / 600)));
   /** @type {ParallaxLayer[]} */
   const out = [];
   for (const L of layers) {

@@ -23,7 +23,9 @@ Their pipeline estimates depth, builds a point cloud, renders it along the camer
 disocclusions.
 
 What fframes does (`render/parallax.js`, `core/timeline.js`):
-- Slices the image into 6 depth bands. Each band gets its own camera: near bands pan and zoom further (`parallaxLayer`).
+- Slices the image into up to 6 depth bands chosen by 1-D k-means on the depth histogram, so cuts
+  fall between surfaces (v0.7). A silhouette guard band from eroded and dilated depth keeps
+  anti-aliased edge pixels out of both layers, and they are re-synthesised instead. Each band gets its own camera: near bands pan and zoom further (`parallaxLayer`).
 - **Auto 3D** (`motion('auto-3d')`): the automatic mode is approximated by pushing in toward the
   centroid of the nearest 12% of depth (`focusFromDepth`), with an offset bounded by the overscan
   margin. That bound is unit-tested, so no frame ever shows an edge.
@@ -65,15 +67,17 @@ fframes (`render/living.js`):
 - Symmetric looping: `I(τ) = (1−τ/L)·I₀(x − τv) + (τ/L)·I₀(x + (L−τ)v)`. At τ = 0 and τ = L both terms
   equal the still image, so the loop has no seam (unit-tested).
 - "Sky from depth" builds the mask automatically from far depth, and the brush refines it.
-- Known limitation: bright objects near a moving region can smear if the drift over one loop is longer
-  than the gap between them and the mask edge. Keep compact bright objects (the sun, lamps) out of the
-  mask with a margin. The sample scenes do this.
+- **Mask-aware sampling** (v0.7): each advected copy is weighted by the mask at its *source*
+  position, so only fluid flows into fluid. Static objects outside the mask (the sun, lamps,
+  shorelines) can't be dragged into the moving area. This plays the role that per-pixel splatting
+  weights play in the paper.
 
 ## 5. Optical flow speed (DIS)
 
 Kroeger et al.'s DIS achieves very low time complexity using inverse search for patch
 correspondences, multi-scale aggregation into a dense field, and variational refinement.
-fframes uses the same coarse-to-fine, patch-based structure on a 160 px working image, which costs about
+fframes uses the same coarse-to-fine, patch-based structure on a 160 px working image, with a
+parabolic sub-pixel fit of the matching cost at every level (v0.7), which costs about
 80 ms per direction per frame pair in JavaScript. Flows are resolution-independent and pre-computed in the background.
 Porting DIS's inverse-compositional search and variational refinement is the main speed and quality
 upgrade available for the morph.

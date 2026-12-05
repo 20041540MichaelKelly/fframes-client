@@ -4,7 +4,7 @@
  * cancel, and an inline player + download link for the result.
  */
 import { h, mount, fmtBytes, fmtTime, toast } from './dom.js';
-import { ExportJob, detectEngine } from '../encode/exporter.js';
+import { ExportJob, detectEngine, poolSize } from '../encode/exporter.js';
 import { CancelledError } from '../encode/pipeline.js';
 import { totalDuration, frameCount } from '../core/timeline.js';
 import { bitrateFor } from '../encode/codecs.js';
@@ -12,6 +12,7 @@ import { bitrateFor } from '../encode/codecs.js';
 /** @typedef {import('./session.js').Session} Session */
 
 const ENGINE_LABEL = {
+  pool: `WebCodecs · ${poolSize()} render workers in parallel`,
   worker: 'WebCodecs · Web Worker',
   main: 'WebCodecs · main thread',
   recorder: 'MediaRecorder (real-time WebM)',

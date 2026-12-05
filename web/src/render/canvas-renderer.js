@@ -105,7 +105,8 @@ function drawLayer(ctx, project, layer, assets, m) {
       const animated = lv && idx === 0
         ? /** @type {NonNullable<RenderAssets['living']>} */ (assets.living)(`${scene.assetId}:L0`, L.bitmap, /** @type {string} */ (lv.maskId), lv, layer.local, Math.max(w, h) * k)
         : null;
-      drawCover(ctx, animated ?? L.bitmap, w, h, m, project, L);
+      // The animated frame may be lower-res than the layer: draw it at the layer's size.
+      drawCover(ctx, animated ?? L.bitmap, w, h, m, project, { ...L, bw: L.bitmap.width, bh: L.bitmap.height });
       ctx.restore();
     });
   } else if (lv && scene.assetId && assets.bitmap(scene.assetId)) {
@@ -153,7 +154,9 @@ function drawSequence(ctx, scene, local, assets, w, h, m, project) {
 /**
  * object-fit: cover. `crop` places a cropped bitmap (parallax layer) inside
  * the full image it was cut from, so transparent margins are never drawn.
- * @param {{x: number, y: number, fullW: number, fullH: number}} [crop]
+ * @param {{x: number, y: number, fullW: number, fullH: number, bw?: number, bh?: number}} [crop]
+ *   bw/bh: the crop's size in full-image pixels when `img` is a resampled
+ *   stand-in (e.g. a living-motion frame rendered below layer resolution).
  */
 function drawCover(ctx, img, w, h, m, project, crop) {
   if (!img || !img.width) {
@@ -173,7 +176,8 @@ function drawCover(ctx, img, w, h, m, project, crop) {
   // 'high' (mipmapped) only pays off when shrinking a lot; bilinear is
   // visually identical when upscaling and several times cheaper on CPU.
   ctx.imageSmoothingQuality = r < 0.6 ? 'high' : 'low';
-  ctx.drawImage(img, ox + (crop?.x ?? 0) * r, oy + (crop?.y ?? 0) * r, img.width * r, img.height * r);
+  const iw = crop?.bw ?? img.width, ih = crop?.bh ?? img.height;
+  ctx.drawImage(img, ox + (crop?.x ?? 0) * r, oy + (crop?.y ?? 0) * r, iw * r, ih * r);
 }
 
 /** @param {Ctx} ctx @param {Project} project @param {Layer} layer */

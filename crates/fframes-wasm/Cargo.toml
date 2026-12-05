@@ -1,6 +1,6 @@
 [package]
 name = "fframes-wasm"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "Rasterize fframes SVG frames to RGBA with resvg — in the browser (WASM + SIMD) or natively."
 license = "MIT"
