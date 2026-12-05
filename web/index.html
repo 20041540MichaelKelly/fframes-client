@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="fframes-client — make videos from images and title cards entirely in your browser. WebCodecs H.264, zero uploads." />
+    <meta name="theme-color" content="#0c0c10" />
+    <title>fframes client · in-browser video renderer</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237c5cff'/%3E%3Cpath d='M12 9l11 7-11 7z' fill='white'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="modulepreload" href="./src/main.js" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="logo" aria-hidden="true">▶</span> fframes<span class="dim">·client</span></div>
+      <nav class="tools" aria-label="Project">
+        <button id="new" title="New project">New</button>
+        <button id="open" title="Open .fframes.json">Open</button>
+        <button id="save" title="Save project (Ctrl+S)">Save</button>
+        <button id="sample" title="Load the demo project">Sample</button>
+        <span class="sep"></span>
+        <button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+        <button id="redo" class="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+      </nav>
+      <button id="export" class="primary" title="Export (Ctrl+E)">Export video</button>
+    </header>
+
+    <main class="layout">
+      <aside id="left" class="panel" aria-label="Scenes"></aside>
+      <section id="center" class="center" aria-label="Preview"></section>
+      <aside id="right" class="panel" aria-label="Inspector"></aside>
+    </main>
+
+    <div class="dropzone" aria-hidden="true"><div>Drop images to add scenes</div></div>
+    <noscript>fframes-client needs JavaScript (ES modules).</noscript>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

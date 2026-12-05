@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeProject, createProject, SCHEMA_VERSION, MIN_DURATION } from '../web/src/core/model.js';
+
+test('normalize never throws on garbage', () => {
+  for (const raw of [null, undefined, 42, 'x', [], { scenes: 'nope' }, { scenes: [null, 1, 'a'] }]) {
+    const p = normalizeProject(raw);
+    assert.equal(p.version, SCHEMA_VERSION);
+    assert.deepEqual(p.scenes, []);
+  }
+});
+
+test('migrates the original v1 scaffold shape', () => {
+  const p = normalizeProject({ width: 1080, height: 1920, fps: 30, scenes: [{ image: 'data:...', duration: 3, animation: 'zoom-in' }] });
+  assert.equal(p.scenes[0].type, 'image');
+  assert.equal(p.scenes[0].animation, 'zoom-in');
+  assert.equal(p.scenes[0].transition.type, 'cut', 'v1 had no transitions — keep its timing');
+  assert.ok(p.scenes[0].id);
+});
+
+test('clamps and sanitizes values', () => {
+  const p = normalizeProject({ version: 2, width: 1081, height: 99999, fps: -3, scenes: [
+    { type: 'text', duration: 0, animation: 'spin', transition: { type: 'explode', duration: 99 } },
+  ] });
+  assert.equal(p.width % 2, 0, 'H.264 needs even dimensions');
+  assert.equal(p.height, 4096);
+  assert.equal(p.fps, 1);
+  const s = p.scenes[0];
+  assert.equal(s.duration, MIN_DURATION);
+  assert.equal(s.animation, 'zoom-in');
+  assert.equal(s.transition.type, 'fade');
+  assert.equal(s.transition.duration, 5);
+});
+
+test('round-trips a valid project unchanged', () => {
+  const p = createProject({ name: 'x', title: 't' });
+  assert.deepEqual(normalizeProject(JSON.parse(JSON.stringify(p))), p);
+});

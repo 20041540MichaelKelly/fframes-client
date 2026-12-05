@@ -1,0 +1,160 @@
+// @ts-check
+/**
+ * Project document model: types, factories, and a schema-versioned normalizer.
+ *
+ * The document is plain JSON (no class instances) so it can be cloned into
+ * workers, diffed for undo/redo, and saved to disk without serializers.
+ * Image pixels are NOT part of the document — scenes reference assets by id
+ * (see io/assets.js), which keeps snapshots cheap.
+ */
+
+/** @typedef {'none'|'zoom-in'|'zoom-out'|'pan-left'|'pan-right'|'pan-up'|'pan-down'|'ken-burns'} Animation */
+/** @typedef {'cut'|'fade'|'slide-left'|'slide-up'|'wipe'|'zoom'} TransitionType */
+/** @typedef {'bottom'|'top'|'center'} CaptionPos */
+
+/**
+ * @typedef {Object} Scene
+ * @property {string} id
+ * @property {'image'|'text'} type
+ * @property {number} duration           seconds, >= MIN_DURATION
+ * @property {Animation} animation
+ * @property {{type: TransitionType, duration: number}} transition  transition OUT of this scene
+ * @property {string} caption
+ * @property {CaptionPos} captionPos
+ * @property {string} [assetId]          image scenes
+ * @property {string} [name]             original file name (image scenes)
+ * @property {string} [text]             headline (text scenes)
+ * @property {string} [subtext]
+ * @property {string} [bg1]
+ * @property {string} [bg2]
+ * @property {string} [color]
+ */
+
+/**
+ * @typedef {Object} Project
+ * @property {number} version
+ * @property {string} name
+ * @property {number} width
+ * @property {number} height
+ * @property {number} fps
+ * @property {string} title        persistent overlay, top-left
+ * @property {string} font
+ * @property {string} accent
+ * @property {boolean} progressBar
+ * @property {Scene[]} scenes
+ */
+
+export const SCHEMA_VERSION = 2;
+export const MIN_DURATION = 0.5;
+export const MAX_DURATION = 60;
+
+export const ANIMATIONS = /** @type {const} */ ([
+  'ken-burns', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'pan-up', 'pan-down', 'none',
+]);
+export const TRANSITIONS = /** @type {const} */ (['fade', 'slide-left', 'slide-up', 'wipe', 'zoom', 'cut']);
+export const CAPTION_POSITIONS = /** @type {const} */ (['bottom', 'center', 'top']);
+
+/** @type {Record<string, [number, number]>} */
+export const PRESETS = {
+  'Story 9:16 · 1080×1920': [1080, 1920],
+  'HD 16:9 · 1920×1080': [1920, 1080],
+  'Square 1:1 · 1080×1080': [1080, 1080],
+  'Portrait 4:5 · 1080×1350': [1080, 1350],
+  '720p 16:9 · 1280×720': [1280, 720],
+};
+export const FPS_OPTIONS = [24, 25, 30, 50, 60];
+
+/** @type {Record<string, string>} */
+export const FONTS = {
+  Sans: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  Serif: 'Georgia, "Times New Roman", serif',
+  Mono: 'ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace',
+  Display: '"Inter Display", Impact, "Arial Black", system-ui, sans-serif',
+};
+
+let counter = 0;
+/** Collision-resistant, sortable-ish id. */
+export const uid = (prefix = 's') =>
+  `${prefix}_${Date.now().toString(36)}${(counter++ % 1296).toString(36).padStart(2, '0')}${Math.random().toString(36).slice(2, 6)}`;
+
+/** @param {Partial<Project>} [over] @returns {Project} */
+export function createProject(over = {}) {
+  return {
+    version: SCHEMA_VERSION, name: 'Untitled project', width: 1080, height: 1920, fps: 30,
+    title: '', font: FONTS.Sans, accent: '#7c5cff', progressBar: false, scenes: [], ...over,
+  };
+}
+
+/** @param {Partial<Scene>} [over] @returns {Scene} */
+export function createImageScene(over = {}) {
+  return {
+    id: uid(), type: 'image', duration: 3, animation: 'ken-burns',
+    transition: { type: 'fade', duration: 0.6 }, caption: '', captionPos: 'bottom', ...over,
+  };
+}
+
+/** @param {Partial<Scene>} [over] @returns {Scene} */
+export function createTextScene(over = {}) {
+  return createImageScene({
+    type: 'text', text: 'Your headline', subtext: '', bg1: '#141233', bg2: '#7c5cff',
+    color: '#ffffff', animation: 'zoom-in', ...over,
+  });
+}
+
+const oneOf = (v, list, d) => (list.includes(v) ? v : d);
+const num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+const str = (v, d = '') => (typeof v === 'string' ? v : d);
+const even = (n) => Math.max(2, Math.round(n / 2) * 2); // H.264 needs even dimensions
+
+/**
+ * Accepts anything (old v1 scaffold projects, hand-edited JSON, partial input)
+ * and returns a valid, current-version Project. Never throws.
+ * @param {any} raw @returns {Project}
+ */
+export function normalizeProject(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const base = createProject();
+  /** @type {Project} */
+  const p = {
+    version: SCHEMA_VERSION,
+    name: str(r.name, base.name),
+    width: even(num(r.width, 16, 4096, base.width)),
+    height: even(num(r.height, 16, 4096, base.height)),
+    fps: num(r.fps, 1, 120, base.fps),
+    title: str(r.title),
+    font: str(r.font, base.font),
+    accent: str(r.accent, base.accent),
+    progressBar: !!r.progressBar,
+    scenes: [],
+  };
+  for (const s of Array.isArray(r.scenes) ? r.scenes : []) {
+    if (!s || typeof s !== 'object') continue;
+    const type = s.type === 'text' ? 'text' : 'image';
+    // v1 (original scaffold) stored `image: dataUri` and had no transitions.
+    const tr = s.transition && typeof s.transition === 'object' ? s.transition : {};
+    /** @type {Scene} */
+    const scene = {
+      id: str(s.id) || uid(),
+      type,
+      duration: num(s.duration, MIN_DURATION, MAX_DURATION, 3),
+      animation: oneOf(s.animation, ANIMATIONS, type === 'text' ? 'zoom-in' : 'ken-burns'),
+      transition: {
+        type: oneOf(tr.type, TRANSITIONS, r.version >= 2 ? 'fade' : 'cut'),
+        duration: num(tr.duration, 0, 5, 0.6),
+      },
+      caption: str(s.caption),
+      captionPos: oneOf(s.captionPos, CAPTION_POSITIONS, 'bottom'),
+    };
+    if (type === 'image') {
+      scene.assetId = str(s.assetId);
+      scene.name = str(s.name);
+    } else {
+      Object.assign(scene, {
+        text: str(s.text), subtext: str(s.subtext),
+        bg1: str(s.bg1, '#141233'), bg2: str(s.bg2, '#7c5cff'), color: str(s.color, '#ffffff'),
+      });
+    }
+    p.scenes.push(scene);
+  }
+  return p;
+}

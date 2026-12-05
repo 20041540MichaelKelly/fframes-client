@@ -1,0 +1,3 @@
+# rustflags are ignored in Cargo.toml — they only take effect here.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

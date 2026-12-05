@@ -1,0 +1,7 @@
+target/
+node_modules/
+web/src/wasm/
+dist/
+*.log
+.DS_Store
+/out*.mp4

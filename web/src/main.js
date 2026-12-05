@@ -1,0 +1,128 @@
+// @ts-check
+/**
+ * Composition root: builds the session, mounts components, wires global
+ * commands (toolbar, keyboard, drag-and-drop) and persistence.
+ */
+import { Session } from './ui/session.js';
+import { h, $, toast, debounce } from './ui/dom.js';
+import { mountPreview } from './ui/preview.js';
+import { mountSceneList } from './ui/scene-list.js';
+import { mountInspector } from './ui/inspector.js';
+import { mountTimeline } from './ui/timeline-strip.js';
+import { createExportDialog } from './ui/export-dialog.js';
+import { createProject, PRESETS } from './core/model.js';
+import { autosave, restore, clearAutosave, toJsonFile, fromJsonFile } from './io/persistence.js';
+import { sampleProject } from './io/samples.js';
+import { ExportJob } from './encode/exporter.js';
+
+const session = new Session();
+const params = new URLSearchParams(location.search);
+
+const preview = mountPreview($('#center'), session);
+mountTimeline($('#center'), session);
+mountSceneList($('#left'), session);
+mountInspector($('#right'), session);
+const exporter = createExportDialog(session);
+
+// ── toolbar ──
+const undoBtn = /** @type {HTMLButtonElement} */ ($('#undo'));
+const redoBtn = /** @type {HTMLButtonElement} */ ($('#redo'));
+undoBtn.onclick = () => session.store.undo();
+redoBtn.onclick = () => session.store.redo();
+const syncHistory = () => { undoBtn.disabled = !session.store.canUndo; redoBtn.disabled = !session.store.canRedo; };
+session.store.subscribe(syncHistory);
+syncHistory();
+
+$('#new').onclick = () => {
+  if (session.project.scenes.length && !confirm('Start a new project? Unsaved changes in this one will be lost.')) return;
+  session.load(createProject());
+  clearAutosave();
+};
+$('#sample').onclick = loadSample;
+$('#export').onclick = () => exporter.open();
+
+$('#save').onclick = async () => {
+  const blob = await toJsonFile(session.project, session.assets);
+  const a = h('a', { href: URL.createObjectURL(blob), download: `${session.project.name || 'project'}.fframes.json` });
+  /** @type {HTMLAnchorElement} */ (a).click();
+  setTimeout(() => URL.revokeObjectURL(/** @type {HTMLAnchorElement} */ (a).href), 1000);
+};
+const openInput = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: '.json,application/json', hidden: true }));
+document.body.append(openInput);
+$('#open').onclick = () => openInput.click();
+openInput.onchange = async () => {
+  const f = openInput.files?.[0];
+  openInput.value = '';
+  if (!f) return;
+  try {
+    session.load(await fromJsonFile(await f.text(), session.assets));
+    toast(`Opened ${f.name}`, 'ok');
+  } catch (e) {
+    toast(`Could not open ${f.name}: ${e instanceof Error ? e.message : e}`, 'error');
+  }
+};
+
+async function loadSample() {
+  const fmt = params.get('format');
+  const size = fmt && PRESETS[Object.keys(PRESETS).find((k) => k.startsWith(fmt)) ?? ''];
+  session.load(await sampleProject(session.assets, size ?? [1920, 1080]));
+  toast('Sample project loaded', 'ok');
+}
+
+// ── drag & drop images anywhere ──
+let dragDepth = 0;
+const isFileDrag = (/** @type {DragEvent} */ e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+window.addEventListener('dragenter', (e) => { if (isFileDrag(e)) { dragDepth++; document.body.classList.add('dropping'); } });
+window.addEventListener('dragleave', (e) => { if (isFileDrag(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dropping'); } });
+window.addEventListener('dragover', (e) => { if (isFileDrag(e)) e.preventDefault(); });
+window.addEventListener('drop', async (e) => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('dropping');
+  const n = await session.addImages([...(e.dataTransfer?.files ?? [])]);
+  toast(n ? `Added ${n} image${n > 1 ? 's' : ''}` : 'No images in that drop', n ? 'ok' : 'error');
+});
+
+// ── keyboard ──
+window.addEventListener('keydown', (e) => {
+  const t = /** @type {HTMLElement} */ (e.target);
+  const typing = t.closest('input, textarea, select, [contenteditable]') && !(t instanceof HTMLInputElement && t.type === 'range');
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? session.store.redo() : session.store.undo(); return; }
+  if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); session.store.redo(); return; }
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); $('#save').click(); return; }
+  if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); exporter.open(); return; }
+  if (typing || document.querySelector('dialog[open]')) return;
+  if (e.key === ' ') { e.preventDefault(); session.setPlaying(!session.playing); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); preview.step(e.shiftKey ? -session.project.fps : -1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); preview.step(e.shiftKey ? session.project.fps : 1); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && session.selectedId) { e.preventDefault(); session.removeScene(session.selectedId); }
+  else if (e.key === 'Home') session.seek(0);
+});
+
+// ── persistence ──
+const saveSoon = debounce(() => autosave(session.project, session.assets).catch((e) => console.warn('[fframes] autosave failed', e)), 800);
+session.store.subscribe(saveSoon);
+
+(async () => {
+  if (params.has('sample')) await loadSample();
+  else {
+    const restored = await restore(session.assets);
+    if (restored?.scenes.length) {
+      session.load(restored);
+      toast('Restored your last session', 'ok');
+    }
+  }
+  document.body.classList.add('ready');
+})();
+
+// ── automation hook (used by scripts/render.mjs and e2e tests) ──
+/** @type {any} */ (window).fframes = {
+  session,
+  /** @param {any} opts */
+  async exportVideo(opts = {}) {
+    const res = await new ExportJob(session.project, (id) => session.assets.bitmap(id), opts).run();
+    return { ...res, bytes: new Uint8Array(await res.blob.arrayBuffer()) };
+  },
+};
