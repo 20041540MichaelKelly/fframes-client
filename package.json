@@ -1,21 +1,47 @@
 {
   "name": "fframes-client",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "In-browser video renderer: scene template → rasterize → WebCodecs H.264 MP4. Zero runtime dependencies.",
-  "type": "module",
+  "keywords": [
+    "video",
+    "video-editor",
+    "webcodecs",
+    "h264",
+    "mp4",
+    "canvas",
+    "svg",
+    "wasm",
+    "resvg",
+    "pwa",
+    "browser",
+    "offline"
+  ],
+  "homepage": "https://20041540michaelkelly.github.io/fframes-client/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/20041540MichaelKelly/fframes-client.git"
+  },
+  "bugs": {
+    "url": "https://github.com/20041540MichaelKelly/fframes-client/issues"
+  },
+  "author": "Michael Kelly",
   "license": "MIT",
+  "type": "module",
   "scripts": {
     "dev": "node scripts/serve.mjs",
     "test": "node --test tests/*.test.js",
     "test:e2e": "node scripts/e2e.mjs",
     "typecheck": "tsc -p jsconfig.json",
     "render": "node scripts/render.mjs",
-    "wasm": "wasm-pack build crates/fframes-wasm --target web --release --out-dir ../../web/src/wasm"
+    "wasm": "wasm-pack build crates/fframes-wasm --target web --release --out-dir ../../web/src/wasm",
+    "package": "bash scripts/package.sh"
   },
   "devDependencies": {
     "playwright": "^1.49.0",
     "typescript": "^5.6.0"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

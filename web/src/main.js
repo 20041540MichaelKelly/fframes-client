@@ -117,6 +117,39 @@ session.store.subscribe(saveSoon);
   document.body.classList.add('ready');
 })();
 
+// ── installable / offline (PWA) ──
+// Skipped on localhost so the service worker cache never gets in the way of development.
+const isDev = ['localhost', '127.0.0.1'].includes(location.hostname) && !params.has('sw');
+if ('serviceWorker' in navigator && !isDev) {
+  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('[fframes] service worker failed', e));
+}
+/** @type {any} */ let installPrompt = null;
+const installBtn = $('#install');
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  installBtn.hidden = false;
+});
+installBtn.onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  installBtn.hidden = true;
+};
+window.addEventListener('appinstalled', () => toast('Installed — fframes now works offline', 'ok'));
+
+// Open .fframes.json files handed to the installed app by the OS.
+if ('launchQueue' in window) {
+  /** @type {any} */ (window).launchQueue.setConsumer(async (/** @type {any} */ params) => {
+    const handle = params.files?.[0];
+    if (!handle) return;
+    const file = await handle.getFile();
+    session.load(await fromJsonFile(await file.text(), session.assets));
+    toast(`Opened ${file.name}`, 'ok');
+  });
+}
+
 // ── automation hook (used by scripts/render.mjs and e2e tests) ──
 /** @type {any} */ (window).fframes = {
   session,

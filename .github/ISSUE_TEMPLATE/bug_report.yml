@@ -1,0 +1,22 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened?, description: Include what you expected instead. }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Steps to reproduce, placeholder: "1. Load sample\n2. Set format to 9:16\n3. Export…" }
+    validations: { required: true }
+  - type: input
+    id: browser
+    attributes: { label: Browser and OS, placeholder: "Chrome 131 on macOS 15" }
+    validations: { required: true }
+  - type: input
+    id: engine
+    attributes: { label: Export engine shown in the export dialog, placeholder: "WebCodecs · Web Worker" }
+  - type: textarea
+    id: console
+    attributes: { label: Console errors, render: text }

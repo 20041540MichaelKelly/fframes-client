@@ -1,5 +1,11 @@
 # fframes-client
 
+[![CI](https://github.com/20041540MichaelKelly/fframes-client/actions/workflows/ci.yml/badge.svg)](https://github.com/20041540MichaelKelly/fframes-client/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/20041540MichaelKelly/fframes-client?sort=semver)](https://github.com/20041540MichaelKelly/fframes-client/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-7c5cff.svg)](LICENSE)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-3ddc97.svg)](CONTRIBUTING.md)
+[![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blue.svg)](package.json)
+
 **A video editor that runs entirely in your browser.** Turn photos and title cards into MP4s with
 Ken Burns motion, transitions and captions. Frames are rendered and **H.264-encoded on your machine**
 through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no runtime dependencies or build step.
@@ -7,6 +13,15 @@ through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no ru
 ![Editor screenshot](docs/media/screenshot.png)
 
 ▶ **[Walkthrough video](docs/media/walkthrough.mp4)** · **[Sample output (720p)](docs/media/sample-720p.mp4)**: the sample was rendered by the app itself via `npm run render`.
+
+## Get it
+
+| Option | How |
+|---|---|
+| **Use it online** | Open **https://20041540michaelkelly.github.io/fframes-client/** |
+| **Install as an app** | In Chrome or Edge, open the link above and click **Install app** (or ⊕ in the address bar). It works offline after that. |
+| **Download** | Grab **`fframes-client-x.y.z.zip`** from the [latest release](https://github.com/20041540MichaelKelly/fframes-client/releases/latest), unzip it, and double-click `start.bat` (Windows), `start.command` (macOS) or run `./start.sh` (Linux). This needs Python 3 or Node.js. |
+| **From source** | `git clone https://github.com/20041540MichaelKelly/fframes-client && cd fframes-client && npm run dev` |
 
 ## Features
 
@@ -22,6 +37,7 @@ through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no ru
 | **Editing** | Undo/redo with coalesced slider drags, IndexedDB autosave, portable `.fframes.json` save/open |
 | **Renderers** | Canvas2D (default), SVG (fframes template parity), resvg-WASM with SIMD (optional) |
 | **Automation** | Headless CLI render through the real app (`scripts/render.mjs`) |
+| **Installable** | PWA with offline service worker; the installed app opens `.fframes.json` files |
 
 Keyboard: `Space` play · `←/→` frame step (`Shift` = 1s) · `Del` delete scene · `Ctrl+Z / Ctrl+Shift+Z` undo/redo · `Ctrl+S` save · `Ctrl+E` export.
 
@@ -42,6 +58,7 @@ npm run typecheck                            # tsc --checkJs over the whole app
 npm run test:e2e                             # drives the real UI in Chromium, validates the MP4
 npm run render -- --sample --format Story --out story.mp4
 npm run wasm                                 # optional: build the resvg rasterizer (needs wasm-pack)
+npm run package                              # build the downloadable release zip into dist/
 ```
 
 ## Architecture
@@ -118,6 +135,14 @@ On a desktop with a hardware encoder it is much faster. The preview renders a 10
 - Per-segment offload: send scene ranges to an edge worker running the WASM crate natively
 - Text animation presets and Lottie overlays
 
+## Contributing
+
+Contributions are welcome! Start with [CONTRIBUTING.md](CONTRIBUTING.md), which covers setup, where things live,
+a worked example of adding a transition, and the PR checklist. Issues labelled
+[`good first issue`](https://github.com/20041540MichaelKelly/fframes-client/labels/good%20first%20issue) are a good starting point.
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report security issues privately (see [SECURITY.md](SECURITY.md)).
+Release history is in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
-MIT © Michael Kelly
+[MIT](LICENSE) © Michael Kelly
