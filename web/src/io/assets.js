@@ -10,6 +10,7 @@
 import { uid } from '../core/model.js';
 import { buildParallaxLayers, layersKey } from '../render/parallax.js';
 import { Morpher } from '../render/morph.js';
+import { LivingAnimator } from '../render/living.js';
 
 const MAX_EDGE = 2560;
 
@@ -30,6 +31,13 @@ export class AssetStore extends EventTarget {
     /** @type {Map<string, import('../render/parallax.js').ParallaxLayer[]>} */ this.layerCache = new Map();
     /** @type {Map<string, Promise<void>>} */ this.layerJobs = new Map();
     this.morpher = new Morpher((id) => this.bitmap(id));
+    this.animator = new LivingAnimator();
+  }
+
+  /** Looping Eulerian motion frame (see render/living.js). */
+  living(key, src, maskId, p, tau, maxEdge) {
+    const mask = this.bitmap(maskId);
+    return mask ? this.animator.frame(`${key}|${maskId}`, src, mask, p, tau, maxEdge) : null;
   }
 
   /** Optical-flow in-between frame (see render/morph.js). */

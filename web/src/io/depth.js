@@ -141,3 +141,32 @@ export async function estimateDepth(image, { ai = true, onStatus } = {}) {
   }
   return { blob: await estimateDepthHeuristic(image), source: 'estimate' };
 }
+
+/**
+ * Subject point for the automatic camera: centroid of the nearest ~12% of
+ * pixels (white = near), in 0..1 coordinates.
+ * @param {Uint8ClampedArray} rgba @param {number} w @param {number} h
+ */
+export function focusFromDepth(rgba, w, h) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < w * h; i++) hist[rgba[i * 4]]++;
+  let cut = 255, acc = 0;
+  for (; cut > 0; cut--) { acc += hist[cut]; if (acc >= w * h * 0.12) break; }
+  let sx = 0, sy = 0, n = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (rgba[(y * w + x) * 4] >= cut) { sx += x; sy += y; n++; }
+    }
+  }
+  return n ? { x: (sx / n + 0.5) / w, y: (sy / n + 0.5) / h } : { x: 0.5, y: 0.5 };
+}
+
+/** Read a bitmap's pixels at most `edge` px. @param {ImageBitmap} bmp */
+export function readPixels(bmp, edge = 256) {
+  const k = Math.min(1, edge / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+  const c = new OffscreenCanvas(w, h);
+  const x = /** @type {OffscreenCanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true }));
+  x.drawImage(bmp, 0, 0, w, h);
+  return { data: x.getImageData(0, 0, w, h).data, w, h };
+}

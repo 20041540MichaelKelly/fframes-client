@@ -227,6 +227,75 @@ export function warpBlend(a, b, flow, w, h, t, out = new Uint8ClampedArray(w * h
   return warpBlendFull(a, b, ux, uy, w, h, t, out);
 }
 
+/**
+ * Forward-backward consistency → soft visibility (Sundaram et al. 2010;
+ * used for occlusion reasoning in Super SloMo, Jiang et al. 2018).
+ * A pixel p in A is visible in B if following A→B then B→A returns to p.
+ * @param {Float32Array} fx @param {Float32Array} fy  A→B
+ * @param {Float32Array} bx @param {Float32Array} by  B→A
+ * @returns {Float32Array} 0..1 per pixel of A
+ */
+export function visibility(fx, fy, bx, by, w, h, sigma = 1.5) {
+  const v = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const tx = Math.min(w - 1, Math.max(0, Math.round(x + fx[i])));
+      const ty = Math.min(h - 1, Math.max(0, Math.round(y + fy[i])));
+      const j = ty * w + tx;
+      const ex = fx[i] + bx[j], ey = fy[i] + by[j];
+      const e2 = (ex * ex + ey * ey) / (sigma * sigma);
+      v[i] = 0.05 + 0.95 / (1 + e2);
+    }
+  }
+  return v;
+}
+
+/**
+ * Occlusion-aware interpolation. Intermediate flows follow Super SloMo
+ * (Jiang et al., CVPR 2018, eq. 4):
+ *   F(t→0) = −(1−t)·t·F(0→1) + t²·F(1→0)
+ *   F(t→1) = (1−t)²·F(0→1) − t·(1−t)·F(1→0)
+ * and the fusion weights each frame by its visibility, so a pixel that is
+ * hidden in one frame is taken from the other instead of half-blended:
+ *   I(t) = [(1−t)·V0·A(x+F(t→0)) + t·V1·B(x+F(t→1))] / [(1−t)·V0 + t·V1]
+ * Flows are at image resolution; visibility maps at flow resolution (vw×vh).
+ */
+export function warpBlendOcc(a, b, fx, fy, bx, by, va, vb, vw, vh, w, h, t, out) {
+  const xm = w - 1.001, ym = h - 1.001, stride = w * 4;
+  const c00 = -(1 - t) * t, c01 = t * t, c10 = (1 - t) * (1 - t), c11 = -t * (1 - t);
+  const sx = vw / w, sy = vh / h;
+  for (let y = 0, i = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, i++) {
+      const f0x = fx[i], f0y = fy[i], f1x = bx[i], f1y = by[i];
+      // Source positions in A and B for this intermediate pixel.
+      let ax = x + c00 * f0x + c01 * f1x, ay = y + c00 * f0y + c01 * f1y;
+      let qx = x + c10 * f0x + c11 * f1x, qy = y + c10 * f0y + c11 * f1y;
+      ax = ax < 0 ? 0 : ax > xm ? xm : ax; ay = ay < 0 ? 0 : ay > ym ? ym : ay;
+      qx = qx < 0 ? 0 : qx > xm ? xm : qx; qy = qy < 0 ? 0 : qy > ym ? ym : qy;
+      const v0 = va[((ay * sy) | 0) * vw + ((ax * sx) | 0)] * (1 - t);
+      const v1 = vb[((qy * sy) | 0) * vw + ((qx * sx) | 0)] * t;
+      const norm = 1 / (v0 + v1 + 1e-6);
+      const wa = v0 * norm, wb = v1 * norm;
+      let x0 = ax | 0, y0 = ay | 0, tx = ax - x0, ty = ay - y0;
+      let p = y0 * stride + x0 * 4;
+      let w00 = (1 - tx) * (1 - ty) * wa, w10 = tx * (1 - ty) * wa, w01 = (1 - tx) * ty * wa, w11 = tx * ty * wa;
+      let r = a[p] * w00 + a[p + 4] * w10 + a[p + stride] * w01 + a[p + stride + 4] * w11;
+      let g = a[p + 1] * w00 + a[p + 5] * w10 + a[p + stride + 1] * w01 + a[p + stride + 5] * w11;
+      let bl = a[p + 2] * w00 + a[p + 6] * w10 + a[p + stride + 2] * w01 + a[p + stride + 6] * w11;
+      x0 = qx | 0; y0 = qy | 0; tx = qx - x0; ty = qy - y0;
+      p = y0 * stride + x0 * 4;
+      w00 = (1 - tx) * (1 - ty) * wb; w10 = tx * (1 - ty) * wb; w01 = (1 - tx) * ty * wb; w11 = tx * ty * wb;
+      r += b[p] * w00 + b[p + 4] * w10 + b[p + stride] * w01 + b[p + stride + 4] * w11;
+      g += b[p + 1] * w00 + b[p + 5] * w10 + b[p + stride + 1] * w01 + b[p + stride + 5] * w11;
+      bl += b[p + 2] * w00 + b[p + 6] * w10 + b[p + stride + 2] * w01 + b[p + stride + 6] * w11;
+      const o = i * 4;
+      out[o] = r; out[o + 1] = g; out[o + 2] = bl; out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
 /** Small LRU map. */
 class Lru extends Map {
   constructor(max) { super(); this.max = max; }
@@ -288,8 +357,14 @@ export class Morpher {
       if (!d) return null;
       const a = this.rgba(idA, d.w, d.h), b = this.rgba(idB, d.w, d.h);
       if (!a || !b) return null;
-      const { fx, fy } = estimateFlow(grayDownsample(a, d.w, d.h, d.w, d.h), grayDownsample(b, d.w, d.h, d.w, d.h), d.w, d.h);
-      f = { fx, fy, w: d.w, h: d.h };
+      const ga = grayDownsample(a, d.w, d.h, d.w, d.h), gb = grayDownsample(b, d.w, d.h, d.w, d.h);
+      const fwd = estimateFlow(ga, gb, d.w, d.h);
+      const bwd = estimateFlow(gb, ga, d.w, d.h);
+      f = {
+        fx: fwd.fx, fy: fwd.fy, bx: bwd.fx, by: bwd.fy, w: d.w, h: d.h,
+        va: visibility(fwd.fx, fwd.fy, bwd.fx, bwd.fy, d.w, d.h),
+        vb: visibility(bwd.fx, bwd.fy, fwd.fx, fwd.fy, d.w, d.h),
+      };
       this.flows.set(key, f);
     }
     return f;
@@ -340,9 +415,13 @@ export class Morpher {
     this.target(d.w, d.h);
     const fk = `${idA}>${idB}@${d.w}x${d.h}`;
     let full = this.fullFlows.get(fk);
-    if (!full) { full = upsampleFlow(f, d.w, d.h); this.fullFlows.set(fk, full); }
+    if (!full) {
+      const F = upsampleFlow(f, d.w, d.h), B = upsampleFlow({ fx: f.bx, fy: f.by, w: f.w, h: f.h }, d.w, d.h);
+      full = { fx: F.ux, fy: F.uy, bx: B.ux, by: B.uy };
+      this.fullFlows.set(fk, full);
+    }
     const img = /** @type {ImageData} */ (this.img);
-    warpBlendFull(a, b, full.ux, full.uy, d.w, d.h, t, img.data);
+    warpBlendOcc(a, b, full.fx, full.fy, full.bx, full.by, f.va, f.vb, f.w, f.h, d.w, d.h, t, img.data);
     /** @type {OffscreenCanvasRenderingContext2D} */ (this.ctx).putImageData(img, 0, 0);
     return this.canvas;
   }

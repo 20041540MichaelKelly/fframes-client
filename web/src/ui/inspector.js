@@ -8,6 +8,7 @@
  * a coalesce key, so one drag = one undo step.
  */
 import { h, mount, toast } from './dom.js';
+import { createMaskEditor } from './mask-editor.js';
 import { ANIMATIONS, TRANSITIONS, CAPTION_POSITIONS, PRESETS, FONTS, FPS_OPTIONS, MIN_DURATION, MAX_DURATION } from '../core/model.js';
 import { transitionLen } from '../core/timeline.js';
 
@@ -165,8 +166,71 @@ export function mountInspector(root, session) {
         } else if (!toggle.disabled) status.textContent = '';
         return undefined;
       } });
+      // ── Living motion (Eulerian loop, Holynski et al. 2021) ──
+      const lvToggle = /** @type {HTMLInputElement} */ (h('input', { type: 'checkbox' }));
+      const lvStatus = h('div.status-line');
+      const editorHost = h('div');
+      let editorFor = '';
+      const lvSet = (/** @type {object} */ patch, key = '') => {
+        const c = cur();
+        if (c?.living) session.updateScene(id, { living: { ...c.living, ...patch } }, key);
+      };
+      lvToggle.addEventListener('change', async () => {
+        const c = cur();
+        if (!lvToggle.checked) { if (c?.living) lvSet({ enabled: false }); return; }
+        if (c?.living?.maskId) { lvSet({ enabled: true }); return; }
+        lvToggle.disabled = true;
+        lvStatus.textContent = 'Finding the sky…';
+        try {
+          await session.enableLiving(id, 'sky', (m) => { lvStatus.textContent = m; });
+          toast('Living motion on: sky selected from depth. Paint to adjust.', 'ok');
+        } catch (e) {
+          lvToggle.checked = false;
+          toast(`Couldn't enable living motion: ${e instanceof Error ? e.message : e}`, 'error');
+        } finally { lvToggle.disabled = false; lvStatus.textContent = ''; }
+      });
+      const angle = range(-180, 180, 5), speed = range(0.002, 0.08, 0.002), loopLen = range(1, 10, 0.5);
+      const lvFields = h('div', null,
+        h('label.row', null, h('span', null, 'Direction'), h('div.pair', null,
+          bind(angle, () => cur()?.living?.angle ?? 0, (v) => lvSet({ angle: +v }, 'lvangle')), h('span.hint', null, '→ 0° ↓ 90°'))),
+        h('label.row', null, h('span', null, 'Speed'), h('div.pair', null,
+          bind(speed, () => cur()?.living?.speed ?? 0.015, (v) => lvSet({ speed: +v }, 'lvspeed')))),
+        h('label.row', null, h('span', null, 'Loop'), h('div.pair', null,
+          bind(loopLen, () => cur()?.living?.loop ?? 4, (v) => lvSet({ loop: +v }, 'lvloop')), h('span.hint', null, 's'))),
+        h('p.hint', null, 'Paint where it moves (clouds, water, mist):'),
+        editorHost,
+        h('div.btn-row', null, h('button.sm', { type: 'button', onclick: async () => {
+          lvStatus.textContent = 'Finding the sky…';
+          await session.enableLiving(id, 'sky', (m) => { lvStatus.textContent = m; });
+          lvStatus.textContent = '';
+        } }, 'Reset to sky (from depth)')));
+      binders.push({ el: lvToggle, read: () => !!cur()?.living?.enabled });
+      binders.push({ el: /** @type {any} */ ({ value: '' }), read: () => {
+        const c = cur();
+        const on = !!c?.living?.enabled;
+        lvFields.style.display = on ? '' : 'none';
+        const key = on ? `${c?.assetId}|${c?.living?.maskId}` : '';
+        if (key !== editorFor) {
+          editorFor = key;
+          const img = c?.assetId ? session.assets.bitmap(c.assetId) : undefined;
+          if (on && img) {
+            editorHost.replaceChildren(createMaskEditor({
+              image: img,
+              mask: c?.living?.maskId ? session.assets.bitmap(c.living.maskId) : undefined,
+              onCommit: (blob) => { editorFor = `${c?.assetId}|pending`; session.setLivingMask(id, blob); },
+            }));
+          } else editorHost.replaceChildren();
+        }
+        return undefined;
+      } });
+
       return [
         h('p.hint.file', null, s.name || 'image'),
+        h('h4', null, 'Living motion'),
+        h('div.row.inline', null, h('label', null, lvToggle, ' Make part of it move'),
+          h('span.hint', null, 'looping clouds, water, mist')),
+        lvStatus,
+        lvFields,
         h('h4', null, '3D parallax'),
         h('div.row.inline', null, h('label', null, toggle, ' Make it move in 3D'),
           h('span.hint', null, 'pairs best with Ken Burns or a pan')),

@@ -39,3 +39,32 @@ test('warp at t=0 / t=1 reproduces the endpoints; t=0.5 moves a feature halfway'
   assert.ok(Math.abs(peak - 15) <= 1, `feature at 15, got ${peak}`);
   assert.ok(row[10] < 40 && row[20] < 40, 'no ghost at either endpoint (unlike a crossfade)');
 });
+
+import { visibility, warpBlendOcc } from '../web/src/render/morph.js';
+
+test('forward-backward consistency marks occluded pixels', () => {
+  const w = 20, h = 1;
+  // Foreground at x∈[5,8] moves +4; background static. In B the foreground covers x∈[9,12].
+  const fx = new Float32Array(w), bx = new Float32Array(w), z = new Float32Array(w);
+  for (let x = 5; x <= 8; x++) fx[x] = 4;
+  for (let x = 9; x <= 12; x++) bx[x] = -4;
+  const vA = visibility(fx, z, bx, z, w, h);
+  assert.ok(vA[6] > 0.9, 'moving foreground is consistent');
+  assert.ok(vA[2] > 0.9, 'static background is consistent');
+  assert.ok(vA[10] < 0.2, 'background in A that the foreground covers in B is occluded');
+});
+
+test('occlusion-aware fusion takes hidden regions from the frame that sees them', () => {
+  const w = 20, h = 2, n = w * h, z = new Float32Array(n);
+  const A = new Uint8ClampedArray(n * 4), B = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const x = i % w;
+    A.set([x * 10, 0, 0, 255], i * 4);            // same background ramp in A…
+    B.set([x * 10, 0, 0, 255], i * 4);            // …and B
+  }
+  const va = new Float32Array(n).fill(1), vb = new Float32Array(n).fill(1);
+  for (const i of [10, 30]) { va[i] = 0.05; A.set([255, 255, 255, 255], i * 4); } // A shows a foreground pixel that B doesn't
+  const out = warpBlendOcc(A, B, z, z, z, z, va, vb, w, h, w, h, 0.5, new Uint8ClampedArray(n * 4));
+  assert.ok(Math.abs(out[10 * 4] - 107) < 10, `x=10 mostly from B, got ${out[10 * 4]}`);
+  assert.ok(out[10 * 4 + 1] < 30, 'little foreground bleeds in');
+});

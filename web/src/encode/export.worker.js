@@ -17,6 +17,7 @@ import { frameCount } from '../core/timeline.js';
 import { encodeMp4, CancelledError } from './pipeline.js';
 import { layersKey } from '../render/parallax.js';
 import { Morpher } from '../render/morph.js';
+import { LivingAnimator } from '../render/living.js';
 
 let cancelled = false;
 
@@ -33,8 +34,10 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
   /** @type {Record<string, import('../render/parallax.js').ParallaxLayer[]>} */
   const layers = msg.layers ?? {};
   const morpher = new Morpher((id) => bitmaps[id]);
+  const animator = new LivingAnimator();
   /** @type {import('../render/canvas-renderer.js').RenderAssets} */
-  const assets = { bitmap: (id) => bitmaps[id], layers: (s) => layers[layersKey(s)], morph: (a, b, t, e) => morpher.frame(a, b, t, e) };
+  const assets = { bitmap: (id) => bitmaps[id], layers: (s) => layers[layersKey(s)], morph: (a, b, t, e) => morpher.frame(a, b, t, e),
+    living: (key, src, maskId, p, tau, e) => (bitmaps[maskId] ? animator.frame(`${key}|${maskId}`, src, bitmaps[maskId], p, tau, e) : null) };
   try {
     const canvas = new OffscreenCanvas(project.width, project.height);
     const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));

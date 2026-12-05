@@ -32,8 +32,10 @@ through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no ru
 | | |
 |---|---|
 | **Scenes** | Images (drag-and-drop anywhere) and gradient title cards; reorder by drag, duplicate, delete |
+| **Living motion** | Make part of a photo move in a seamless loop (drifting clouds, flowing water). The area comes from depth or a paint brush, after Holynski et al. (CVPR 2021) |
+| **Smart camera** | *Auto 3D* pushes in toward the nearest subject found from depth; *Dolly zoom* gives the Vertigo effect (after the 3D Ken Burns paper, Niklaus et al. 2019) |
 | **3D parallax** | Make a still photo move in depth: an in-browser AI depth model (Depth Anything V2, with an offline fallback) splits it into layers that slide at different speeds, and hidden background is inpainted |
-| **Image sequences** | Turn a run of stills into one scene. **Optical-flow morphing** generates the in-between frames, so 5 stills per second play as fluid motion (time-lapses, stop-motion, photo bursts). A plain crossfade is also available |
+| **Image sequences** | Turn a run of stills into one scene. **Occlusion-aware optical-flow morphing** (Super SloMo-style fusion) generates the in-between frames, so 5 stills per second play as fluid motion (time-lapses, stop-motion, photo bursts). A plain crossfade is also available |
 | **Fluid motion** | Constant-speed camera that flows through transitions, optional **motion blur** (sub-frame accumulation, 180° shutter), and a preview that renders at display resolution for smooth playback |
 | **Motion** | Ken Burns, zoom in/out, pan in four directions; every preset is tested to never reveal an edge |
 | **Transitions** | Fade, slide-left, slide-up, wipe, zoom, cut, with overlapping (xfade-style) timing |
@@ -98,14 +100,15 @@ flowchart LR
 The one rule that holds it together: **every renderer consumes the same `FrameDescription`** from
 `resolveFrame(project, t)`. Preview and export can't drift, and the SVG/WASM path stays a drop-in
 alternative, so the same template could be rendered on a server for offloaded exports.
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design decisions.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design decisions and
+[docs/RESEARCH.md](docs/RESEARCH.md) for the papers each effect is based on, and where fframes simplifies them.
 
 ```
 web/
   index.html  styles.css
   src/
     core/     model · timeline · layout · store          (no DOM, run in Node tests)
-    render/   canvas-renderer · parallax (layers + inpainting) · morph (optical flow) · svg-builder · backends
+    render/   canvas-renderer · parallax · morph (optical flow) · living (Eulerian loops) · svg-builder · backends
     encode/   codecs · pipeline · mp4-muxer · exporter · export.worker
     io/       assets · depth (AI + heuristic) · persistence · samples
     ui/       session · preview · scene-list · inspector · timeline-strip · export-dialog · dom
@@ -142,6 +145,7 @@ fframes-client stays **100% client-side**. There's no server component, and noth
 - Background music / voice-over track (AudioEncoder → AAC/Opus in the muxer)
 - VP9 / AV1 output and WebM muxing
 - Text animation presets and Lottie overlays
+- Optional neural upgrades that still run on-device: RIFE/FILM interpolation, predicted motion fields (see [RESEARCH.md](docs/RESEARCH.md#upgrade-paths-still-client-only))
 
 ## Contributing
 

@@ -96,6 +96,25 @@ try {
       const s = window.fframes.session;
       return s.assets.layers(s.selected)?.length > 0;
     });
+    const focus = await page.evaluate(() => window.fframes.session.selected.focus);
+    assert.ok(focus && focus.x >= 0 && focus.x <= 1, 'subject point recorded for the auto-3d camera');
+  });
+
+  await step('living motion: sky mask from depth, editor shown, auto-3d camera renders', async () => {
+    await page.getByLabel('Make part of it move').check();
+    await page.waitForFunction(() => window.fframes.session.selected?.living?.enabled === true && !!window.fframes.session.selected.living.maskId);
+    await page.locator('.mask-view').waitFor();
+    await page.selectOption('#right select >> nth=-3', { label: 'auto-3d' }).catch(async () => {
+      await page.evaluate(() => { const s = window.fframes.session; s.updateScene(s.selectedId, { animation: 'auto-3d' }); });
+    });
+    // Paint a stroke on the mask editor and confirm a new mask asset is committed.
+    const before = await page.evaluate(() => window.fframes.session.selected.living.maskId);
+    const box = await page.locator('.mask-view').boundingBox();
+    await page.mouse.move(box.x + 20, box.y + box.height - 20);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 20, box.y + box.height - 20, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForFunction((b) => window.fframes.session.selected.living.maskId !== b, before);
     await page.keyboard.press('Delete');
   });
 

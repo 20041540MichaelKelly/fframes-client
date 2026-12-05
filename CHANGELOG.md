@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+Research-driven release. See [docs/RESEARCH.md](docs/RESEARCH.md) for the papers behind each feature.
+### Added
+- **Living motion** (after Holynski et al., CVPR 2021): part of a still image moves in a seamless loop (clouds, water, mist). The mask comes from depth ("sky") or is painted with the built-in brush editor; direction, speed and loop length are adjustable. It combines with 3D parallax.
+- **Auto 3D camera** (after Niklaus et al., 3D Ken Burns, 2019): pushes in toward the nearest subject, found from the depth map.
+- **Dolly zoom**: the background swells while near layers hold their size.
+- Sample project showcasing every effect, with clouds and exact motion masks.
+
+### Changed
+- **Occlusion-aware morphing** (after Super SloMo, CVPR 2018): bidirectional optical flow, intermediate flows from Super SloMo's eq. 4, and visibility maps from forward-backward consistency. Pixels hidden in one frame no longer smear into the in-betweens.
+- Project schema v5 (`living`, `focus`), migrated automatically.
+
 ## [0.5.0] - 2026-12-05
 ### Added
 - **Optical-flow morphing for image sequences** (new default). In-between frames are computed by tracking how pixels move between stills, so moving objects travel instead of ghosting. Flow uses coarse-to-fine block matching with local contrast normalization, which handles time-lapse lighting changes. It is pre-computed in the background and resolution-independent.
@@ -49,7 +61,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Issues in the original scaffold: broken heredocs, missing template literals, an empty Rust `render_frame`, a TDZ bug in `main.ts`, and the codec probed at the wrong resolution.
 
-[Unreleased]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.2.0...v0.3.0

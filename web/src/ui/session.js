@@ -6,7 +6,8 @@
  */
 import { Store } from '../core/store.js';
 import { createProject, createImageScene, createTextScene, createSequenceScene, sceneAssetIds, uid, normalizeProject } from '../core/model.js';
-import { estimateDepth } from '../io/depth.js';
+import { estimateDepth, focusFromDepth, readPixels } from '../io/depth.js';
+import { skyMaskFromDepth } from '../render/living.js';
 import { totalDuration, sceneStarts, sceneIndexAt } from '../core/timeline.js';
 import { AssetStore } from '../io/assets.js';
 
@@ -105,24 +106,77 @@ export class Session extends EventTarget {
   }
 
   /**
-   * Turn on 2.5D parallax for an image scene, estimating depth if needed.
+   * Make sure an image scene has a depth map (estimating one if needed).
+   * Also records the subject point used by the 'auto-3d' camera.
    * @param {string} id @param {(msg: string) => void} [onStatus]
-   * @returns {Promise<'ai'|'estimate'|'exact'|undefined>}
+   * @returns {Promise<{depthId: string, source: 'ai'|'estimate'|'exact'} | undefined>}
    */
-  async enableParallax(id, onStatus) {
+  async ensureDepth(id, onStatus) {
     const s = this.project.scenes.find((x) => x.id === id);
     if (!s || s.type !== 'image' || !s.assetId) return;
     if (s.parallax?.depthId && this.assets.has(s.parallax.depthId)) {
-      this.updateScene(id, { parallax: { ...s.parallax, enabled: true } });
-      return s.parallax.depthSource;
+      return { depthId: s.parallax.depthId, source: s.parallax.depthSource ?? 'estimate' };
     }
     const img = this.assets.bitmap(s.assetId);
     if (!img) return;
     const { blob, source } = await estimateDepth(img, { ai: this.aiDepth, onStatus });
     const depthId = await this.assets.add(blob, `${s.name || 'image'}.depth.png`);
+    const depthBmp = this.assets.bitmap(depthId);
+    const focus = depthBmp ? (({ data, w, h }) => focusFromDepth(data, w, h))(readPixels(depthBmp)) : undefined;
     const cur = this.project.scenes.find((x) => x.id === id);
-    if (cur) this.updateScene(id, { parallax: { enabled: true, strength: cur.parallax?.strength ?? 1, depthId, depthSource: source } });
-    return source;
+    if (cur) {
+      this.updateScene(id, {
+        parallax: { enabled: cur.parallax?.enabled ?? false, strength: cur.parallax?.strength ?? 1, depthId, depthSource: source },
+        ...(focus ? { focus } : {}),
+      });
+    }
+    return { depthId, source };
+  }
+
+  /**
+   * Turn on 2.5D parallax for an image scene, estimating depth if needed.
+   * @param {string} id @param {(msg: string) => void} [onStatus]
+   * @returns {Promise<'ai'|'estimate'|'exact'|undefined>}
+   */
+  async enableParallax(id, onStatus) {
+    const d = await this.ensureDepth(id, onStatus);
+    const s = this.project.scenes.find((x) => x.id === id);
+    if (!d || !s) return;
+    this.updateScene(id, { parallax: { ...(s.parallax ?? { strength: 1 }), enabled: true, depthId: d.depthId, depthSource: d.source } });
+    return d.source;
+  }
+
+  /**
+   * Turn on living motion. With from = 'sky', the mask is derived from the
+   * depth map (far pixels); otherwise it starts empty for painting.
+   * @param {string} id @param {'sky'|'blank'} [from] @param {(msg: string) => void} [onStatus]
+   */
+  async enableLiving(id, from = 'sky', onStatus) {
+    const s = this.project.scenes.find((x) => x.id === id);
+    if (!s || s.type !== 'image' || !s.assetId) return;
+    let blob;
+    if (from === 'sky') {
+      const d = await this.ensureDepth(id, onStatus);
+      const bmp = d && this.assets.bitmap(d.depthId);
+      if (!bmp) return;
+      const { data, w, h } = readPixels(bmp, 512);
+      const m = skyMaskFromDepth(data, w, h);
+      blob = await maskToBlob(m, w, h);
+    } else {
+      const img = this.assets.bitmap(s.assetId);
+      if (!img) return;
+      const k = Math.min(1, 512 / Math.max(img.width, img.height));
+      blob = await maskToBlob(new Float32Array(Math.round(img.width * k) * Math.round(img.height * k)), Math.round(img.width * k), Math.round(img.height * k));
+    }
+    await this.setLivingMask(id, blob);
+  }
+
+  /** Store a painted / generated mask and enable living motion. @param {string} id @param {Blob} blob */
+  async setLivingMask(id, blob) {
+    const maskId = await this.assets.add(blob, 'motion-mask.png');
+    const cur = this.project.scenes.find((x) => x.id === id);
+    if (!cur) return;
+    this.updateScene(id, { living: { angle: 0, speed: 0.015, loop: 4, ...(cur.living ?? {}), enabled: true, maskId } });
   }
 
   /** Insert after the selected scene (or at the end) and select the first. @param {Scene[]} scenes */
@@ -175,4 +229,18 @@ export class Session extends EventTarget {
     this.select(this.project.scenes[0]?.id ?? null);
     this.seek(0);
   }
+}
+
+/** Grayscale PNG from a 0..1 mask. @param {Float32Array} m @param {number} w @param {number} h */
+async function maskToBlob(m, w, h) {
+  const c = new OffscreenCanvas(w, h);
+  const x = /** @type {OffscreenCanvasRenderingContext2D} */ (c.getContext('2d'));
+  const img = x.createImageData(w, h);
+  for (let i = 0; i < m.length; i++) {
+    const v = Math.round(m[i] * 255);
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
+    img.data[i * 4 + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return c.convertToBlob({ type: 'image/png' });
 }

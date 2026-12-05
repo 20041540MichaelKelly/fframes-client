@@ -23,6 +23,7 @@ import { wrapText, metrics, font } from '../core/layout.js';
  * @property {(assetId: string) => (Drawable | null | undefined)} bitmap
  * @property {(scene: import('../core/model.js').Scene) => (import('./parallax.js').ParallaxLayer[] | undefined)} [layers]
  * @property {(idA: string, idB: string, t: number, maxEdge?: number) => (OffscreenCanvas | null)} [morph]  optical-flow in-between
+ * @property {(key: string, src: ImageBitmap | OffscreenCanvas, maskId: string, p: {angle: number, speed: number, loop: number}, tau: number, maxEdge?: number) => (OffscreenCanvas | null)} [living]  looping Eulerian motion
  */
 
 /**
@@ -84,7 +85,7 @@ function drawLayer(ctx, project, layer, assets, m) {
   ctx.translate(layer.dx * w, layer.dy * h);
 
   // Camera motion applies to the background only; captions stay steady.
-  const mo = motion(scene.animation, layer.progress, project.easing);
+  const mo = motion(scene.animation, layer.progress, project.easing, scene.focus);
   const camera = (/** @type {{scale: number, tx: number, ty: number}} */ c) => {
     const s = c.scale * layer.scaleMul;
     ctx.translate(w / 2 + c.tx * w, h / 2 + c.ty * h);
@@ -93,14 +94,27 @@ function drawLayer(ctx, project, layer, assets, m) {
   };
 
   const plx = scene.type === 'image' && scene.parallax?.enabled ? assets.layers?.(scene) : undefined;
+  const lv = scene.type === 'image' && scene.living?.enabled && scene.living.maskId && assets.living ? scene.living : null;
+  const k = ctx.getTransform().a; // device px per project px → work resolution for per-pixel effects
   if (plx?.length) {
     // 2.5D: each depth slice gets its own camera; near slices travel further.
-    for (const L of plx) {
+    plx.forEach((L, idx) => {
       ctx.save();
       camera(parallaxLayer(mo, L.depth, scene.parallax?.strength ?? 1));
-      drawCover(ctx, L.bitmap, w, h, m, project, L);
+      // Living motion animates the farthest (fully opaque) layer: sky, sea, mist.
+      const animated = lv && idx === 0
+        ? /** @type {NonNullable<RenderAssets['living']>} */ (assets.living)(`${scene.assetId}:L0`, L.bitmap, /** @type {string} */ (lv.maskId), lv, layer.local, Math.max(w, h) * k)
+        : null;
+      drawCover(ctx, animated ?? L.bitmap, w, h, m, project, L);
       ctx.restore();
-    }
+    });
+  } else if (lv && scene.assetId && assets.bitmap(scene.assetId)) {
+    ctx.save();
+    camera(mo);
+    const src = /** @type {ImageBitmap} */ (assets.bitmap(scene.assetId));
+    const f = /** @type {NonNullable<RenderAssets['living']>} */ (assets.living)(scene.assetId, src, /** @type {string} */ (lv.maskId), lv, layer.local, Math.max(w, h) * k);
+    drawCover(ctx, f ?? src, w, h, m, project);
+    ctx.restore();
   } else {
     ctx.save();
     camera(mo);

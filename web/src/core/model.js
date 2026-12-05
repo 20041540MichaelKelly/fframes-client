@@ -8,7 +8,7 @@
  * (see io/assets.js), which keeps snapshots cheap.
  */
 
-/** @typedef {'none'|'zoom-in'|'zoom-out'|'pan-left'|'pan-right'|'pan-up'|'pan-down'|'ken-burns'} Animation */
+/** @typedef {'none'|'zoom-in'|'zoom-out'|'pan-left'|'pan-right'|'pan-up'|'pan-down'|'ken-burns'|'auto-3d'|'dolly-zoom'} Animation */
 /** @typedef {'cut'|'fade'|'slide-left'|'slide-up'|'wipe'|'zoom'} TransitionType */
 /** @typedef {'bottom'|'top'|'center'} CaptionPos */
 
@@ -34,6 +34,17 @@
  * @property {boolean} [loop]             loop the sequence if the scene outlasts it
  * @property {'blend'|'morph'} [interp]   sequence in-betweens: crossfade, or optical-flow morph
  * @property {Parallax} [parallax]        image scenes: 2.5D depth effect
+ * @property {Living} [living]            image scenes: looping motion inside a mask
+ * @property {{x: number, y: number}} [focus]  nearest-subject point (0..1) for 'auto-3d'
+ */
+
+/**
+ * @typedef {Object} Living
+ * @property {boolean} enabled
+ * @property {string} [maskId]            grayscale asset, white = moves
+ * @property {number} angle               direction in degrees (0 = right, 90 = down)
+ * @property {number} speed               fraction of image width per second
+ * @property {number} loop                loop length in seconds
  */
 
 /**
@@ -60,12 +71,12 @@
  * @property {Scene[]} scenes
  */
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const MIN_DURATION = 0.5;
 export const MAX_DURATION = 60;
 
 export const ANIMATIONS = /** @type {const} */ ([
-  'ken-burns', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'pan-up', 'pan-down', 'none',
+  'ken-burns', 'auto-3d', 'dolly-zoom', 'zoom-in', 'zoom-out', 'pan-left', 'pan-right', 'pan-up', 'pan-down', 'none',
 ]);
 export const TRANSITIONS = /** @type {const} */ (['fade', 'slide-left', 'slide-up', 'wipe', 'zoom', 'cut']);
 export const CAPTION_POSITIONS = /** @type {const} */ (['bottom', 'center', 'top']);
@@ -123,6 +134,7 @@ export function sceneAssetIds(s) {
   const ids = [];
   if (s.assetId) ids.push(s.assetId);
   if (s.parallax?.depthId) ids.push(s.parallax.depthId);
+  if (s.living?.maskId) ids.push(s.living.maskId);
   if (s.frames) ids.push(...s.frames);
   return ids;
 }
@@ -192,6 +204,19 @@ export function normalizeProject(raw) {
           ...(str(px.depthId) ? { depthId: str(px.depthId) } : {}),
           ...(oneOf(px.depthSource, ['ai', 'estimate', 'exact'], '') ? { depthSource: px.depthSource } : {}),
         };
+      }
+      const lv = s.living && typeof s.living === 'object' ? s.living : null;
+      if (lv) {
+        scene.living = {
+          enabled: !!lv.enabled,
+          ...(str(lv.maskId) ? { maskId: str(lv.maskId) } : {}),
+          angle: num(lv.angle, -360, 360, 0),
+          speed: num(lv.speed, 0, 0.5, 0.02),
+          loop: num(lv.loop, 0.5, 20, 4),
+        };
+      }
+      if (s.focus && Number.isFinite(+s.focus.x) && Number.isFinite(+s.focus.y)) {
+        scene.focus = { x: num(s.focus.x, 0, 1, 0.5), y: num(s.focus.y, 0, 1, 0.5) };
       }
     } else if (type === 'sequence') {
       scene.frames = (Array.isArray(s.frames) ? s.frames : []).filter((f) => typeof f === 'string' && f);
