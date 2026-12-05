@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn renders_solid_rect() {
-        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="#ff0000"/></svg>"#;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="#ff0000"/></svg>"##;
         let px = rasterize(svg, 4, 2, None).unwrap();
         assert_eq!(px.len(), 4 * 2 * 4);
         assert_eq!(&px[0..4], &[255, 0, 0, 255]);
@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn scales_to_requested_size() {
-        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#00ff00"/></svg>"#;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#00ff00"/></svg>"##;
         let px = rasterize(svg, 10, 10, None).unwrap();
         assert_eq!(px.len(), 400);
         assert_eq!(&px[396..400], &[0, 255, 0, 255]);
