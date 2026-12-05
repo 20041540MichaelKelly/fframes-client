@@ -4,7 +4,7 @@
  * commands (toolbar, keyboard, drag-and-drop) and persistence.
  */
 import { Session } from './ui/session.js';
-import { h, $, toast, debounce } from './ui/dom.js';
+import { h, $, toast, debounce, saveFile, embedded } from './ui/dom.js';
 import { mountPreview } from './ui/preview.js';
 import { mountSceneList } from './ui/scene-list.js';
 import { mountInspector } from './ui/inspector.js';
@@ -34,8 +34,15 @@ const syncHistory = () => { undoBtn.disabled = !session.store.canUndo; redoBtn.d
 session.store.subscribe(syncHistory);
 syncHistory();
 
+// Two-click confirm (confirm() is blocked in sandboxed frames, and this is friendlier anyway).
+let newArmed = 0;
 $('#new').onclick = () => {
-  if (session.project.scenes.length && !confirm('Start a new project? Unsaved changes in this one will be lost.')) return;
+  if (session.project.scenes.length && Date.now() - newArmed > 3000) {
+    newArmed = Date.now();
+    toast('Click New again to discard this project');
+    return;
+  }
+  newArmed = 0;
   session.load(createProject());
   clearAutosave();
 };
@@ -44,9 +51,8 @@ $('#export').onclick = () => exporter.open();
 
 $('#save').onclick = async () => {
   const blob = await toJsonFile(session.project, session.assets);
-  const a = h('a', { href: URL.createObjectURL(blob), download: `${session.project.name || 'project'}.fframes.json` });
-  /** @type {HTMLAnchorElement} */ (a).click();
-  setTimeout(() => URL.revokeObjectURL(/** @type {HTMLAnchorElement} */ (a).href), 1000);
+  const name = `${(session.project.name || 'project').replace(/[^\w .-]+/g, '-')}.fframes.json`;
+  if ((await saveFile(blob, name)) === 'saved') toast('Project saved', 'ok');
 };
 const openInput = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: '.json,application/json', hidden: true }));
 document.body.append(openInput);
@@ -107,12 +113,15 @@ const saveSoon = debounce(() => autosave(session.project, session.assets).catch(
 session.store.subscribe(saveSoon);
 
 (async () => {
-  if (params.has('sample')) await loadSample();
+  if (params.has('sample') || location.hash === '#sample') await loadSample();
   else {
     const restored = await restore(session.assets);
     if (restored?.scenes.length) {
       session.load(restored);
       toast('Restored your last session', 'ok');
+    } else if (embedded) {
+      // Opened in a hosted sandbox: start with something to play with.
+      await loadSample();
     }
   }
   document.body.classList.add('ready');

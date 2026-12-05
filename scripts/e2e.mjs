@@ -156,7 +156,7 @@ try {
     const link = page.locator('#download');
     await link.waitFor({ timeout: 120_000 });
     const bytes = await page.evaluate(async () => {
-      const href = document.querySelector('#download').href;
+      const href = document.querySelector('.result video').src;
       return [...new Uint8Array(await (await fetch(href)).arrayBuffer()).subarray(0, 64)];
     });
     const types = [String.fromCharCode(...bytes.slice(4, 8))];

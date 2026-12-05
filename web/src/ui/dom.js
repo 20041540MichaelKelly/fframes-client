@@ -62,3 +62,40 @@ export function debounce(fn, ms) {
   /** @type {any} */ let t;
   return /** @type {F} */ ((...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); });
 }
+
+/**
+ * Save a generated file. Inside a Claude artifact the page is sandboxed and
+ * may not start downloads itself, so it asks the host through the
+ * `downloads` capability (the viewer confirms); anywhere else it falls back
+ * to a normal <a download>. Call from a click handler.
+ * @param {Blob} blob @param {string} filename
+ * @returns {Promise<'saved'|'declined'|'error'>}
+ */
+export async function saveFile(blob, filename) {
+  const host = /** @type {any} */ (globalThis).claude;
+  if (host?.use) {
+    let d = null;
+    try { d = await host.use('downloads'); } catch { d = null; }
+    if (d) {
+      try {
+        await d.save({ filename, data: blob });
+        return 'saved';
+      } catch (e) {
+        const code = /** @type {any} */ (e)?.code;
+        if (code === 'declined') return 'declined';
+        toast(code === 'host_unavailable' ? 'Saving isn’t available in this app. Open it in a browser to save.' : `Couldn’t save: ${/** @type {any} */ (e)?.message ?? code}`, 'error');
+        return 'error';
+      }
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = /** @type {HTMLAnchorElement} */ (h('a', { href: url, download: filename }));
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return 'saved';
+}
+
+/** True when running inside an embedding frame (e.g. a hosted sandbox). */
+export const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();

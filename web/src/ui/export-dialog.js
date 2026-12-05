@@ -3,7 +3,7 @@
  * Export dialog: engine/quality info, live progress with throughput + ETA,
  * cancel, and an inline player + download link for the result.
  */
-import { h, mount, fmtBytes, fmtTime, toast } from './dom.js';
+import { h, mount, fmtBytes, fmtTime, toast, saveFile } from './dom.js';
 import { ExportJob, detectEngine, poolSize } from '../encode/exporter.js';
 import { CancelledError } from '../encode/pipeline.js';
 import { totalDuration, frameCount } from '../core/timeline.js';
@@ -83,7 +83,7 @@ export function createExportDialog(session) {
       status.textContent = `Done in ${(res.elapsedMs / 1000).toFixed(1)}s (${realtime.toFixed(1)}× real-time) · ${res.codec} · ${res.acceleration}`;
       mount(result,
         h('video', { src: lastUrl, controls: true, playsinline: true, loop: true, muted: true, autoplay: true }),
-        h('a.button.primary#download', { href: lastUrl, download: name }, `Download ${name} · ${fmtBytes(res.blob.size)}`));
+        h('button.primary#download', { type: 'button', onclick: () => saveFile(res.blob, name) }, `Save ${name} · ${fmtBytes(res.blob.size)}`));
       toast('Export complete', 'ok');
     } catch (e) {
       if (e instanceof CancelledError) status.textContent = 'Cancelled.';
