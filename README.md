@@ -14,6 +14,10 @@ through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no ru
 
 ▶ **[Walkthrough video](docs/media/walkthrough.mp4)** · **[Sample output (720p)](docs/media/sample-720p.mp4)**: the sample was rendered by the app itself via `npm run render`.
 
+### Morph vs crossfade
+
+![Crossfade shows two ghost suns; morph shows one sun moved halfway](docs/media/morph-vs-crossfade.png)
+
 ## Get it
 
 | Option | How |
@@ -29,7 +33,8 @@ through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no ru
 |---|---|
 | **Scenes** | Images (drag-and-drop anywhere) and gradient title cards; reorder by drag, duplicate, delete |
 | **3D parallax** | Make a still photo move in depth: an in-browser AI depth model (Depth Anything V2, with an offline fallback) splits it into layers that slide at different speeds, and hidden background is inpainted |
-| **Image sequences** | Turn a run of stills into one scene played as a blended flipbook (e.g. 5 fps with crossfades), good for time-lapses, stop-motion and photo bursts |
+| **Image sequences** | Turn a run of stills into one scene. **Optical-flow morphing** generates the in-between frames, so 5 stills per second play as fluid motion (time-lapses, stop-motion, photo bursts). A plain crossfade is also available |
+| **Fluid motion** | Constant-speed camera that flows through transitions, optional **motion blur** (sub-frame accumulation, 180° shutter), and a preview that renders at display resolution for smooth playback |
 | **Motion** | Ken Burns, zoom in/out, pan in four directions; every preset is tested to never reveal an edge |
 | **Transitions** | Fade, slide-left, slide-up, wipe, zoom, cut, with overlapping (xfade-style) timing |
 | **Text** | Per-scene captions (top/center/bottom), auto-wrapped; project title overlay; progress bar |
@@ -100,7 +105,7 @@ web/
   index.html  styles.css
   src/
     core/     model · timeline · layout · store          (no DOM, run in Node tests)
-    render/   canvas-renderer · parallax (layer slicing + inpainting) · svg-builder · backends
+    render/   canvas-renderer · parallax (layers + inpainting) · morph (optical flow) · svg-builder · backends
     encode/   codecs · pipeline · mp4-muxer · exporter · export.worker
     io/       assets · depth (AI + heuristic) · persistence · samples
     ui/       session · preview · scene-list · inspector · timeline-strip · export-dialog · dom

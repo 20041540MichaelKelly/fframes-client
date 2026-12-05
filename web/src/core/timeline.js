@@ -59,10 +59,13 @@ export function sceneIndexAt(/** @type {Project} */ project, /** @type {number} 
  * Camera motion for an animation at scene progress p ∈ [0,1].
  * tx/ty are fractions of the frame size; every preset stays inside the
  * overscan margin ((scale-1)/2) so no edge ever shows.
- * @param {string} anim @param {number} p
+ * Linear easing gives constant camera speed, so motion flows through scene
+ * transitions instead of stopping and restarting (which reads as stutter);
+ * 'smooth' eases in and out of every scene.
+ * @param {string} anim @param {number} p @param {'linear'|'smooth'} [easing]
  */
-export function motion(anim, p) {
-  const e = easeInOutSine(clamp01(p));
+export function motion(anim, p, easing = 'linear') {
+  const e = easing === 'smooth' ? easeInOutSine(clamp01(p)) : clamp01(p);
   switch (anim) {
     case 'zoom-in': return { scale: 1 + 0.15 * e, tx: 0, ty: 0 };
     case 'zoom-out': return { scale: 1.15 - 0.15 * e, tx: 0, ty: 0 };
@@ -157,7 +160,8 @@ export function sequenceFrame(scene, local) {
   const next = (i + 1) % n;
   const blend = clamp01(scene.blend ?? 0);
   const frac = f - i;
-  const mix = blend > 0 ? easeInOutSine(clamp01((frac - (1 - blend)) / blend)) + 0 : 0; // +0 normalizes -0
+  // Linear: a constant-rate crossfade avoids the pulsing that eased blends cause.
+  const mix = blend > 0 ? clamp01((frac - (1 - blend)) / blend) : 0;
   return { i, next, mix };
 }
 

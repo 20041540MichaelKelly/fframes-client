@@ -21,10 +21,12 @@ const { values: args } = parseArgs({
     quality: { type: 'string', default: 'high' },
     out: { type: 'string', default: 'out.mp4' },
     port: { type: 'string', default: '5178' },
+    blur: { type: 'string' },
+    easing: { type: 'string' },
   },
 });
 if (!args.sample && !args.project) {
-  console.error('usage: render.mjs (--sample [--format HD|Story|Square|Portrait] | --project file.fframes.json) [--out out.mp4] [--quality standard|high|max]');
+  console.error('usage: render.mjs (--sample [--format HD|Story|Square|Portrait] | --project file.fframes.json) [--out out.mp4] [--quality standard|high|max] [--blur 1-8] [--easing linear|smooth]');
   process.exit(2);
 }
 
@@ -48,6 +50,14 @@ try {
     }, text);
   }
 
+  if (args.blur || args.easing) {
+    await page.evaluate(({ blur, easing }) => {
+      const patch = {};
+      if (blur) patch.motionBlur = Number(blur);
+      if (easing) patch.easing = easing;
+      window.fframes.session.updateProject(patch);
+    }, { blur: args.blur, easing: args.easing });
+  }
   const t0 = Date.now();
   const res = await page.evaluate(async (quality) => {
     const r = await window.fframes.exportVideo({ quality });

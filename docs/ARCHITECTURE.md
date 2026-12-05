@@ -89,6 +89,20 @@ for generated content.
 (1 − *b*) of its slot and crossfades over the rest. At low frame rates that reads as continuous
 motion, the classic time-lapse "frame blending" trick.
 
+### 10. Fluid motion
+Smoothness problems came from four places, each fixed where it originated:
+- **Camera easing.** Easing every scene in and out made the camera stop at every transition. The
+  default is now constant velocity (`motion(..., 'linear')`), so overlapping transitions hand
+  over between two moving shots.
+- **Sequence ghosting.** `render/morph.js` estimates dense optical flow per frame pair. It uses a
+  coarse-to-fine block search on locally contrast-normalized grayscale at about 160 px, with a smoothness
+  penalty. It renders `(1−t)·A(x − tF) + t·B(x + (1−t)F)`. Key frames also go through the
+  morpher at the same resolution, so sharpness never flickers between keys and in-betweens.
+  Flows are size-independent, warmed in the background and cached. The warp loop is allocation-free.
+- **Strobing.** Export can average N sub-frames over half the frame interval (`renderTime`).
+- **Preview cost.** The canvas backing store matches its on-screen size, and morphs run at that
+  size too, while export always renders at full resolution.
+
 ## Testing strategy
 
 | Layer | How |

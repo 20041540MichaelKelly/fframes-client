@@ -8,7 +8,7 @@
  * drawImage calls instead of re-decoding a data URI (which is what the SVG
  * path has to do).
  */
-import { motion, captionAlpha, textEntrance, sequenceFrame, parallaxLayer } from '../core/timeline.js';
+import { motion, captionAlpha, textEntrance, sequenceFrame, parallaxLayer, resolveFrame } from '../core/timeline.js';
 import { wrapText, metrics, font } from '../core/layout.js';
 
 /** @typedef {import('../core/model.js').Project} Project */
@@ -22,17 +22,19 @@ import { wrapText, metrics, font } from '../core/layout.js';
  * @typedef {Object} RenderAssets
  * @property {(assetId: string) => (Drawable | null | undefined)} bitmap
  * @property {(scene: import('../core/model.js').Scene) => (import('./parallax.js').ParallaxLayer[] | undefined)} [layers]
+ * @property {(idA: string, idB: string, t: number, maxEdge?: number) => (OffscreenCanvas | null)} [morph]  optical-flow in-between
  */
 
 /**
  * Draw one frame.
  * @param {Ctx} ctx @param {Project} project @param {FrameDescription} frame @param {RenderAssets} assets
+ * @param {number} [scale]  device pixels per project pixel (preview renders below full size)
  */
-export function renderFrame(ctx, project, frame, assets) {
+export function renderFrame(ctx, project, frame, assets, scale = 1) {
   const { width: w, height: h } = project;
   const m = metrics(project);
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, w, h);
@@ -82,7 +84,7 @@ function drawLayer(ctx, project, layer, assets, m) {
   ctx.translate(layer.dx * w, layer.dy * h);
 
   // Camera motion applies to the background only; captions stay steady.
-  const mo = motion(scene.animation, layer.progress);
+  const mo = motion(scene.animation, layer.progress, project.easing);
   const camera = (/** @type {{scale: number, tx: number, ty: number}} */ c) => {
     const s = c.scale * layer.scaleMul;
     ctx.translate(w / 2 + c.tx * w, h / 2 + c.ty * h);
@@ -118,6 +120,13 @@ function drawSequence(ctx, scene, local, assets, w, h, m, project) {
   const frames = scene.frames ?? [];
   if (!frames.length) return drawCover(ctx, null, w, h, m, project);
   const { i, next, mix } = sequenceFrame(scene, local);
+  if (scene.interp === 'morph' && assets.morph) {
+    // Every frame goes through the morpher (even key frames), so sharpness never flickers.
+    // Morph only as many pixels as will be seen: device scale × frame size.
+    const k = ctx.getTransform().a;
+    const f = assets.morph(frames[i], frames[next], next === i ? 0 : mix, Math.max(w, h) * k);
+    if (f) return drawCover(ctx, f, w, h, m, project);
+  }
   drawCover(ctx, assets.bitmap(frames[i]), w, h, m, project);
   if (mix > 0 && next !== i) {
     const base = ctx.globalAlpha;
@@ -259,4 +268,29 @@ export function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
+}
+
+/**
+ * Render time t with motion blur: average `samples` sub-frames spread over a
+ * 180° shutter (half the frame interval), like a film camera. Fast pans get
+ * a natural smear instead of strobing. samples ≤ 1 renders a single frame.
+ * @param {Ctx} ctx target @param {Ctx | null} scratch same size as target
+ * @param {Project} project @param {number} t @param {RenderAssets} assets
+ * @param {number} [samples] @param {number} [scale]
+ */
+export function renderTime(ctx, scratch, project, t, assets, samples = 1, scale = 1) {
+  if (samples <= 1 || !scratch) {
+    renderFrame(ctx, project, resolveFrame(project, t), assets, scale);
+    return;
+  }
+  const shutter = 0.5 / project.fps;
+  for (let j = 0; j < samples; j++) {
+    const tj = t + ((j + 0.5) / samples - 0.5) * shutter;
+    renderFrame(scratch, project, resolveFrame(project, tj), assets, scale);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1 / (j + 1); // running average
+    ctx.drawImage(scratch.canvas, 0, 0);
+    ctx.restore();
+  }
 }

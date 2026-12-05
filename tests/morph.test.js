@@ -1,0 +1,41 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { estimateFlow, warpBlend } from '../web/src/render/morph.js';
+
+// Smooth textured pattern so block matching has something to lock onto.
+const pattern = (w, h, ox, oy, gain = 1) => {
+  const g = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const u = x - ox, v = y - oy;
+    g[y * w + x] = gain * (128 + 60 * Math.sin(u * 0.35) * Math.cos(v * 0.28) + 40 * Math.sin((u + v) * 0.13));
+  }
+  return g;
+};
+const median = (a) => [...a].sort((p, q) => p - q)[a.length >> 1];
+
+test('flow recovers a pure translation', () => {
+  const w = 96, h = 72;
+  const { fx, fy } = estimateFlow(pattern(w, h, 0, 0), pattern(w, h, 5, -3), w, h);
+  assert.ok(Math.abs(median(fx) - 5) <= 1, `fx≈5, got ${median(fx)}`);
+  assert.ok(Math.abs(median(fy) + 3) <= 1, `fy≈-3, got ${median(fy)}`);
+});
+
+test('flow is robust to a global brightness change (time-lapse light)', () => {
+  const w = 96, h = 72;
+  const { fx } = estimateFlow(pattern(w, h, 0, 0), pattern(w, h, 4, 0, 0.6), w, h);
+  assert.ok(Math.abs(median(fx) - 4) <= 1, `fx≈4, got ${median(fx)}`);
+});
+
+test('warp at t=0 / t=1 reproduces the endpoints; t=0.5 moves a feature halfway', () => {
+  const w = 40, h = 4;
+  const img = (pos) => { const a = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = Math.abs(x - pos) < 2 ? 255 : 0; a.set([v, v, v, 255], (y * w + x) * 4); } return a; };
+  const A = img(10), B = img(20);
+  const flow = { fx: new Float32Array(w * h).fill(10), fy: new Float32Array(w * h), w, h };
+  assert.deepEqual(warpBlend(A, B, flow, w, h, 0), A);
+  assert.deepEqual(warpBlend(A, B, flow, w, h, 1), B);
+  const mid = warpBlend(A, B, flow, w, h, 0.5);
+  const row = [...Array(w)].map((_, x) => mid[(1 * w + x) * 4]);
+  const peak = row.indexOf(Math.max(...row));
+  assert.ok(Math.abs(peak - 15) <= 1, `feature at 15, got ${peak}`);
+  assert.ok(row[10] < 40 && row[20] < 40, 'no ghost at either endpoint (unlike a crossfade)');
+});

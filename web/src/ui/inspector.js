@@ -72,6 +72,10 @@ export function mountInspector(root, session) {
       })),
       row('Frame rate', bind(select(FPS_OPTIONS.map(String), Object.fromEntries(FPS_OPTIONS.map((f) => [f, `${f} fps`]))),
         () => p().fps, (v) => session.updateProject({ fps: +v }))),
+      row('Camera', bind(select(['linear', 'smooth'], { linear: 'Constant speed (fluid)', smooth: 'Ease in & out' }), () => p().easing,
+        (v) => session.updateProject({ easing: /** @type {any} */ (v) }))),
+      row('Motion blur', bind(select(['1', '2', '4', '6'], { 1: 'Off', 2: '2 sub-frames', 4: '4 sub-frames (film look)', 6: '6 sub-frames' }),
+        () => p().motionBlur, (v) => session.updateProject({ motionBlur: +v }))),
       row('Overlay title', bind(text('e.g. your brand'), () => p().title, (v) => session.updateProject({ title: v }, 'title'))),
       row('Font', bind(select(Object.keys(FONTS)), fontKey, (v) => session.updateProject({ font: FONTS[v] }))),
       h('div.row.inline', null,
@@ -122,8 +126,10 @@ export function mountInspector(root, session) {
         return undefined;
       } });
       return [
-        h('p.hint', null, 'Stills played as a flipbook. Blend crossfades neighbouring frames so low frame rates look smooth.'),
+        h('p.hint', null, 'Stills played as a flipbook. Morph tracks how things move between frames and animates the in-betweens; Blend sets how much of each slot is spent transitioning.'),
         h('label.row', null, h('span', null, 'Frame rate'), h('div.pair', null, bind(fpsR, get('seqFps'), setFps), bind(fpsN, get('seqFps'), setFps), 'fps')),
+        row('In-betweens', bind(select(['morph', 'blend'], { morph: 'Morph (optical flow)', blend: 'Crossfade' }), () => cur()?.interp ?? 'blend',
+          (v) => session.updateScene(id, { interp: /** @type {any} */ (v) }))),
         h('label.row', null, h('span', null, 'Blend'), h('div.pair', null,
           bind(range(0, 1, 0.05), get('blend'), (v) => session.updateScene(id, { blend: +v }, 'blend')),
           h('span.hint', null, 'cut ↔ smooth'))),

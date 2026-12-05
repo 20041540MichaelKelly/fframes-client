@@ -12,10 +12,11 @@
  *   { type: 'done', bytes, codec, acceleration, profile, elapsedMs }   (bytes transferred)
  *   { type: 'error', message, cancelled }
  */
-import { renderFrame } from '../render/canvas-renderer.js';
-import { resolveFrame, frameCount } from '../core/timeline.js';
+import { renderTime } from '../render/canvas-renderer.js';
+import { frameCount } from '../core/timeline.js';
 import { encodeMp4, CancelledError } from './pipeline.js';
 import { layersKey } from '../render/parallax.js';
+import { Morpher } from '../render/morph.js';
 
 let cancelled = false;
 
@@ -31,16 +32,21 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
   const bitmaps = msg.bitmaps;
   /** @type {Record<string, import('../render/parallax.js').ParallaxLayer[]>} */
   const layers = msg.layers ?? {};
+  const morpher = new Morpher((id) => bitmaps[id]);
   /** @type {import('../render/canvas-renderer.js').RenderAssets} */
-  const assets = { bitmap: (id) => bitmaps[id], layers: (s) => layers[layersKey(s)] };
+  const assets = { bitmap: (id) => bitmaps[id], layers: (s) => layers[layersKey(s)], morph: (a, b, t, e) => morpher.frame(a, b, t, e) };
   try {
     const canvas = new OffscreenCanvas(project.width, project.height);
     const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
+    const blur = project.motionBlur ?? 1;
+    const scratch = blur > 1
+      ? /** @type {OffscreenCanvasRenderingContext2D} */ (new OffscreenCanvas(project.width, project.height).getContext('2d', { alpha: false }))
+      : null;
     const total = frameCount(project);
     const res = await encodeMp4({
       width: project.width, height: project.height, fps: project.fps, frameCount: total, bitrate: msg.bitrate,
       drawFrame: (i) => {
-        renderFrame(ctx, project, resolveFrame(project, i / project.fps), assets);
+        renderTime(ctx, scratch, project, i / project.fps, assets, blur);
         return canvas;
       },
       onProgress: (p) => self.postMessage({ type: 'progress', ...p }),

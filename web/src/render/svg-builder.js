@@ -41,7 +41,7 @@ export function buildSvg(project, frame, { imageHref, measure = approxMeasure })
     const L = layer.index;
     const s = layer.scene;
     if (layer.alpha <= 0 || layer.clip <= 0) continue;
-    const mo = motion(s.animation, layer.progress);
+    const mo = motion(s.animation, layer.progress, project.easing);
     const sc = mo.scale * layer.scaleMul;
     const cam = `translate(${n(w / 2 + mo.tx * w)} ${n(h / 2 + mo.ty * h)}) scale(${n(sc)}) translate(${-w / 2} ${-h / 2})`;
     let clipAttr = '';

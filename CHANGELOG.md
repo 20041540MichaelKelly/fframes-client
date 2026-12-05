@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+### Added
+- **Optical-flow morphing for image sequences** (new default). In-between frames are computed by tracking how pixels move between stills, so moving objects travel instead of ghosting. Flow uses coarse-to-fine block matching with local contrast normalization, which handles time-lapse lighting changes. It is pre-computed in the background and resolution-independent.
+- **Motion blur** on export: 2–6 sub-frames over a 180° shutter, so fast pans smear naturally instead of strobing.
+- **Camera speed** setting: *Constant speed* (new default) keeps the camera moving through transitions; *Ease in & out* gives the old per-scene easing.
+- `--blur` and `--easing` flags for `scripts/render.mjs`.
+- Live fps meter in the preview while playing.
+
+### Changed
+- The preview renders at the size it is displayed (× devicePixelRatio), about 4× fewer pixels for a 1080p project. Measured on CPU only: 61 fps on 3D scenes and 35 fps on morphing sequences, up from about 10.
+- Crossfades run at a constant rate instead of eased, which removes the pulsing between sequence frames.
+- Project schema v4 (`easing`, `motionBlur`, sequence `interp`), migrated automatically.
+
 ## [0.4.0] - 2026-12-05
 ### Added
 - **3D parallax from a single photo.** Each image is split into depth layers that move at different speeds during the camera move. Areas uncovered behind near objects are filled by push-pull inpainting. Depth comes from Depth Anything V2 running locally in the browser (transformers.js, WebGPU or WASM, loaded on demand), with an offline estimate as the fallback.
@@ -36,7 +49,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Issues in the original scaffold: broken heredocs, missing template literals, an empty Rust `render_frame`, a TDZ bug in `main.ts`, and the codec probed at the wrong resolution.
 
-[Unreleased]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/20041540MichaelKelly/fframes-client/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/20041540MichaelKelly/fframes-client/releases/tag/v0.2.0

@@ -51,7 +51,8 @@ export function createExportDialog(session) {
     const mbps = (bitrateFor(p.width, p.height, p.fps, /** @type {any} */ (quality.value)) / 1e6).toFixed(1);
     mount(summary,
       h('div', null, h('b', null, `${p.width}×${p.height}`), ` · ${p.fps} fps · ${fmtTime(totalDuration(p))} · ${frameCount(p)} frames`),
-      h('div', null, `Engine: ${ENGINE_LABEL[engine]} · ~${mbps} Mbps`));
+      h('div', null, `Engine: ${ENGINE_LABEL[engine]} · ~${mbps} Mbps`),
+      h('div', null, `Motion blur: ${p.motionBlur > 1 ? `${p.motionBlur} sub-frames (${p.motionBlur}× render time)` : 'off'} · camera: ${p.easing === 'smooth' ? 'eased' : 'constant speed'}`));
   }
 
   async function start() {

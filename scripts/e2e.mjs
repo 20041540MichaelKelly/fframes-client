@@ -78,6 +78,8 @@ try {
     assert.equal(sel.type, 'sequence');
     assert.equal(sel.frames.length, 3);
     assert.equal(sel.duration, 0.5, '3 frames at 6 fps');
+    assert.equal(sel.interp, 'morph', 'new sequences morph by default');
+    await page.waitForFunction(() => window.fframes.session.assets.morpher.flows.size >= 2, null, { timeout: 30_000 });
     await page.getByRole('button', { name: 'Fit duration to frames' }).waitFor();
     await page.keyboard.press('Delete');
   });
@@ -122,10 +124,10 @@ try {
     await page.keyboard.press('Escape');
   });
 
-  await step('main-thread engine fallback also works', async () => {
+  await step('main-thread engine fallback also works (with motion blur)', async () => {
     const r = await page.evaluate(async () => {
       const s = window.fframes.session;
-      s.updateProject({ width: 320, height: 180 });
+      s.updateProject({ width: 320, height: 180, motionBlur: 2 });
       const res = await window.fframes.exportVideo({ engine: 'main', quality: 'standard' });
       return { engine: res.engine, size: res.bytes.length };
     });

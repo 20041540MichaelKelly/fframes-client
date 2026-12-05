@@ -28,7 +28,10 @@ export class Session extends EventTarget {
       const total = totalDuration(next);
       if (this.time > total) this.seek(total);
       // Warm parallax layers in the background so 3D scenes never flash flat.
-      for (const s of next.scenes) if (s.parallax?.enabled) this.assets.ensureLayers(s);
+      for (const s of next.scenes) {
+        if (s.parallax?.enabled) this.assets.ensureLayers(s);
+        if (s.type === 'sequence' && s.interp === 'morph' && s.frames) this.assets.morpher.warm(s.frames);
+      }
     });
   }
 

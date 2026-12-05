@@ -9,6 +9,7 @@
  */
 import { uid } from '../core/model.js';
 import { buildParallaxLayers, layersKey } from '../render/parallax.js';
+import { Morpher } from '../render/morph.js';
 
 const MAX_EDGE = 2560;
 
@@ -28,6 +29,12 @@ export class AssetStore extends EventTarget {
     /** @type {Map<string, Asset>} */ this.map = new Map();
     /** @type {Map<string, import('../render/parallax.js').ParallaxLayer[]>} */ this.layerCache = new Map();
     /** @type {Map<string, Promise<void>>} */ this.layerJobs = new Map();
+    this.morpher = new Morpher((id) => this.bitmap(id));
+  }
+
+  /** Optical-flow in-between frame (see render/morph.js). */
+  morph(/** @type {string} */ a, /** @type {string} */ b, /** @type {number} */ t, /** @type {number} */ maxEdge) {
+    return this.morpher.frame(a, b, t, maxEdge);
   }
 
   /**

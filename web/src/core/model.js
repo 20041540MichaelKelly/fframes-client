@@ -32,6 +32,7 @@
  * @property {number} [seqFps]            sequence playback rate (frames per second)
  * @property {number} [blend]             0 = hard cuts between frames, 1 = continuous crossfade
  * @property {boolean} [loop]             loop the sequence if the scene outlasts it
+ * @property {'blend'|'morph'} [interp]   sequence in-betweens: crossfade, or optical-flow morph
  * @property {Parallax} [parallax]        image scenes: 2.5D depth effect
  */
 
@@ -54,10 +55,12 @@
  * @property {string} font
  * @property {string} accent
  * @property {boolean} progressBar
+ * @property {'linear'|'smooth'} easing  camera speed profile within each scene
+ * @property {number} motionBlur          export subframes per frame (1 = off)
  * @property {Scene[]} scenes
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const MIN_DURATION = 0.5;
 export const MAX_DURATION = 60;
 
@@ -94,7 +97,7 @@ export const uid = (prefix = 's') =>
 export function createProject(over = {}) {
   return {
     version: SCHEMA_VERSION, name: 'Untitled project', width: 1080, height: 1920, fps: 30,
-    title: '', font: FONTS.Sans, accent: '#7c5cff', progressBar: false, scenes: [], ...over,
+    title: '', font: FONTS.Sans, accent: '#7c5cff', progressBar: false, easing: 'linear', motionBlur: 1, scenes: [], ...over,
   };
 }
 
@@ -110,7 +113,7 @@ export function createImageScene(over = {}) {
 export function createSequenceScene(frames, over = {}) {
   const seqFps = over.seqFps ?? 6;
   return createImageScene({
-    type: 'sequence', frames, seqFps, blend: 0.85, loop: false, animation: 'zoom-in',
+    type: 'sequence', frames, seqFps, blend: 1, interp: 'morph', loop: false, animation: 'zoom-in',
     duration: Math.min(MAX_DURATION, Math.max(MIN_DURATION, frames.length / seqFps)), ...over,
   });
 }
@@ -156,6 +159,8 @@ export function normalizeProject(raw) {
     font: str(r.font, base.font),
     accent: str(r.accent, base.accent),
     progressBar: !!r.progressBar,
+    easing: oneOf(r.easing, ['linear', 'smooth'], 'linear'),
+    motionBlur: Math.round(num(r.motionBlur, 1, 8, 1)),
     scenes: [],
   };
   for (const s of Array.isArray(r.scenes) ? r.scenes : []) {
@@ -193,6 +198,7 @@ export function normalizeProject(raw) {
       scene.seqFps = num(s.seqFps, 0.5, 60, 6);
       scene.blend = num(s.blend, 0, 1, 0.85);
       scene.loop = !!s.loop;
+      scene.interp = oneOf(s.interp, ['blend', 'morph'], 'blend');
       scene.name = str(s.name);
     } else {
       Object.assign(scene, {

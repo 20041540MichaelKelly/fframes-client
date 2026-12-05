@@ -8,8 +8,8 @@
  *
  * Callers get one `ExportJob` with progress events, cancel(), and a result.
  */
-import { renderFrame } from '../render/canvas-renderer.js';
-import { resolveFrame, frameCount } from '../core/timeline.js';
+import { renderTime } from '../render/canvas-renderer.js';
+import { frameCount } from '../core/timeline.js';
 import { encodeMp4, CancelledError } from './pipeline.js';
 import { bitrateFor } from './codecs.js';
 import { sceneAssetIds } from '../core/model.js';
@@ -135,6 +135,15 @@ export class ExportJob extends EventTarget {
     }
   }
 
+  /** Scratch context for motion-blur sub-frames. @param {Project} p */
+  scratch(p) {
+    if ((p.motionBlur ?? 1) <= 1) return null;
+    const c = document.createElement('canvas');
+    c.width = p.width;
+    c.height = p.height;
+    return /** @type {CanvasRenderingContext2D} */ (c.getContext('2d', { alpha: false }));
+  }
+
   /** @param {number} bitrate @returns {Promise<ExportResult>} */
   async runMain(bitrate) {
     const p = this.project;
@@ -142,13 +151,14 @@ export class ExportJob extends EventTarget {
     canvas.width = p.width;
     canvas.height = p.height;
     const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
+    const scratch = this.scratch(p);
     let lastYield = performance.now();
     const res = await encodeMp4({
       width: p.width, height: p.height, fps: p.fps, frameCount: frameCount(p), bitrate,
       drawFrame: async (i) => {
         // Yield to the event loop ~every 50ms so the progress bar can paint.
         if (performance.now() - lastYield > 50) { await new Promise((r) => setTimeout(r)); lastYield = performance.now(); }
-        renderFrame(ctx, p, resolveFrame(p, i / p.fps), this.assets);
+        renderTime(ctx, scratch, p, i / p.fps, this.assets, p.motionBlur ?? 1);
         return canvas;
       },
       onProgress: (x) => this.progress(x),
@@ -180,7 +190,7 @@ export class ExportJob extends EventTarget {
     rec.start(250);
     for (let i = 0; i < total; i++) {
       if (this.cancelled) { rec.stop(); throw new CancelledError(); }
-      renderFrame(ctx, p, resolveFrame(p, i / p.fps), this.assets);
+      renderTime(ctx, null, p, i / p.fps, this.assets);
       // MediaRecorder timestamps are wall-clock, so pace to real time.
       const due = t0 + ((i + 1) * 1000) / p.fps;
       await new Promise((r) => setTimeout(r, Math.max(0, due - performance.now())));

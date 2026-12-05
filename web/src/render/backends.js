@@ -21,6 +21,7 @@ import { resolveFrame } from '../core/timeline.js';
  * @property {'canvas'|'svg'|'wasm'} id
  * @property {string} label
  * @property {(ctx: CanvasRenderingContext2D, project: Project, t: number) => Promise<void>} draw
+ *   Draws to the whole canvas, whatever its pixel size (preview may be below project size).
  */
 
 /** @param {AssetStore} assets @returns {Backend} */
@@ -28,7 +29,7 @@ export function canvasBackend(assets) {
   return {
     id: 'canvas', label: 'Canvas2D',
     async draw(ctx, project, t) {
-      renderFrame(ctx, project, resolveFrame(project, t), assets);
+      renderFrame(ctx, project, resolveFrame(project, t), assets, ctx.canvas.width / project.width);
     },
   };
 }
@@ -64,7 +65,7 @@ export function svgBackend(assets) {
         const img = new Image();
         img.src = url;
         await img.decode();
-        ctx.drawImage(img, 0, 0, project.width, project.height);
+        ctx.drawImage(img, 0, 0, ctx.canvas.width, ctx.canvas.height);
       } finally {
         URL.revokeObjectURL(url);
       }
@@ -91,7 +92,9 @@ export async function wasmBackend(assets) {
       const svg = await svgFor(assets, project, t);
       const rgba = mod.render_frame(JSON.stringify({ svg, width: project.width, height: project.height }));
       const px = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
-      ctx.putImageData(new ImageData(px, project.width, project.height), 0, 0);
+      const bmp = await createImageBitmap(new ImageData(px, project.width, project.height));
+      ctx.drawImage(bmp, 0, 0, ctx.canvas.width, ctx.canvas.height);
+      bmp.close();
     },
   };
 }

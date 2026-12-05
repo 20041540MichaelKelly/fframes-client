@@ -238,7 +238,7 @@ export async function sampleProject(assets, size = [1920, 1080]) {
     scenes: [
       createTextScene({ text: 'Still images. Moving pictures.', subtext: 'Rendered entirely in your browser with fframes-client', bg1: '#0f0c29', bg2: '#5b3fd6', duration: 3.2, transition: { type: 'zoom', duration: 0.8 } }),
       createImageScene({ assetId: dawn.img, name: 'dawn.jpg', caption: '3D parallax from a single still image', animation: 'pan-right', duration: 4.6, parallax: plx(dawn, 1.6), transition: { type: 'fade', duration: 0.8 } }),
-      createSequenceScene(frames, { seqFps: 5, blend: 0.9, duration: 4, name: '20 frames', caption: '20 stills at 5 fps, blended into a time-lapse', animation: 'zoom-in', transition: { type: 'wipe', duration: 0.8 } }),
+      createSequenceScene(frames, { seqFps: 5, duration: 4, name: '20 frames', caption: '20 stills at 5 fps, morphed into a time-lapse', animation: 'zoom-in', transition: { type: 'wipe', duration: 0.8 } }),
       createImageScene({ assetId: aurora.img, name: 'aurora.jpg', caption: 'Depth layers move at different speeds', animation: 'ken-burns', duration: 4.2, parallax: plx(aurora, 1.8), transition: { type: 'slide-left', duration: 0.7 } }),
       createImageScene({ assetId: ocean.img, name: 'ocean.jpg', caption: 'Hardware-accelerated H.264 via WebCodecs', animation: 'zoom-in', duration: 3.4, parallax: plx(ocean, 1.4), transition: { type: 'fade', duration: 0.8 } }),
       createImageScene({ assetId: dunes.img, name: 'dunes.jpg', caption: 'No uploads, no servers, no dependencies', animation: 'pan-left', duration: 3.8, parallax: plx(dunes, 1.6), transition: { type: 'slide-up', duration: 0.7 } }),
