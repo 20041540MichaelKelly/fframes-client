@@ -34,7 +34,7 @@ jobs:
         run: |
           awk -v v="${{ steps.pkg.outputs.version }}" '$0 ~ "^## \\[?"v {f=1; next} /^## / && f {exit} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "See CHANGELOG.md" > notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: fframes-client v${{ steps.pkg.outputs.version }}
