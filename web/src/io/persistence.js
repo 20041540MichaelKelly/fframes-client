@@ -3,7 +3,7 @@
  * Persistence: IndexedDB autosave (survives reloads, stores raw Blobs) and a
  * portable `.fframes.json` format (images inlined as data URIs) for sharing.
  */
-import { normalizeProject } from '../core/model.js';
+import { normalizeProject, sceneAssetIds } from '../core/model.js';
 import { blobToDataUrl, dataUrlToBlob } from './assets.js';
 
 /** @typedef {import('../core/model.js').Project} Project */
@@ -40,8 +40,8 @@ async function tx(mode, fn) {
 /** @param {Project} project @param {AssetStore} assets */
 export async function autosave(project, assets) {
   const blobs = {};
-  for (const s of project.scenes) {
-    const a = s.assetId ? assets.get(s.assetId) : undefined;
+  for (const id of project.scenes.flatMap(sceneAssetIds)) {
+    const a = assets.get(id);
     if (a) blobs[a.id] = { blob: a.blob, name: a.name };
   }
   await tx('readwrite', (s) => s.put({ project, blobs, savedAt: Date.now() }, KEY));
@@ -67,10 +67,8 @@ export const clearAutosave = () => tx('readwrite', (s) => s.delete(KEY)).catch((
 /** Portable single-file export. @param {Project} project @param {AssetStore} assets */
 export async function toJsonFile(project, assets) {
   const images = {};
-  for (const s of project.scenes) {
-    if (s.assetId && assets.has(s.assetId) && !images[s.assetId]) {
-      images[s.assetId] = { name: assets.get(s.assetId)?.name, data: await assets.dataUrl(s.assetId) };
-    }
+  for (const id of project.scenes.flatMap(sceneAssetIds)) {
+    if (assets.has(id) && !images[id]) images[id] = { name: assets.get(id)?.name, data: await assets.dataUrl(id) };
   }
   return new Blob([JSON.stringify({ format: 'fframes-project', project, images })], { type: 'application/json' });
 }

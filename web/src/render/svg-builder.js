@@ -7,7 +7,7 @@
  * (resvg), or by a server — that portability is the point of keeping it.
  * Pure: image data URIs and text measurement are injected.
  */
-import { motion, captionAlpha, textEntrance } from '../core/timeline.js';
+import { motion, captionAlpha, textEntrance, sequenceFrame } from '../core/timeline.js';
 import { wrapText, metrics } from '../core/layout.js';
 
 /** @typedef {import('../core/model.js').Project} Project */
@@ -41,7 +41,7 @@ export function buildSvg(project, frame, { imageHref, measure = approxMeasure })
     const L = layer.index;
     const s = layer.scene;
     if (layer.alpha <= 0 || layer.clip <= 0) continue;
-    const mo = motion(s.animation, layer.progress);
+    const mo = motion(s.animation, layer.progress, project.easing, s.focus);
     const sc = mo.scale * layer.scaleMul;
     const cam = `translate(${n(w / 2 + mo.tx * w)} ${n(h / 2 + mo.ty * h)}) scale(${n(sc)}) translate(${-w / 2} ${-h / 2})`;
     let clipAttr = '';
@@ -57,7 +57,16 @@ export function buildSvg(project, frame, { imageHref, measure = approxMeasure })
       );
       parts.push(`<g transform="${cam}"><rect x="${-w * 0.1}" y="${-h * 0.1}" width="${w * 1.2}" height="${h * 1.2}" fill="url(#g${L})"/></g>`);
       parts.push(headline(project, layer, m, ff, measure));
+    } else if (s.type === 'sequence') {
+      const frames = s.frames ?? [];
+      const { i, next, mix } = sequenceFrame(s, layer.local);
+      const img = (/** @type {string|undefined} */ id, op = 1) => {
+        const href = id ? imageHref(id) : undefined;
+        return href ? `<image href="${escapeXml(href)}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"${op < 1 ? ` opacity="${n(op)}"` : ''}/>` : '';
+      };
+      parts.push(`<g transform="${cam}">${img(frames[i])}${mix > 0 && next !== i ? img(frames[next], mix) : ''}</g>`);
     } else {
+      // Parallax layers are a Canvas2D feature; SVG renders the flat image.
       const href = s.assetId ? imageHref(s.assetId) : undefined;
       parts.push(href
         ? `<g transform="${cam}"><image href="${escapeXml(href)}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"/></g>`

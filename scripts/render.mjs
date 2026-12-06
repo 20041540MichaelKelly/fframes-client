@@ -21,10 +21,13 @@ const { values: args } = parseArgs({
     quality: { type: 'string', default: 'high' },
     out: { type: 'string', default: 'out.mp4' },
     port: { type: 'string', default: '5178' },
+    blur: { type: 'string' },
+    workers: { type: 'string' },
+    easing: { type: 'string' },
   },
 });
 if (!args.sample && !args.project) {
-  console.error('usage: render.mjs (--sample [--format HD|Story|Square|Portrait] | --project file.fframes.json) [--out out.mp4] [--quality standard|high|max]');
+  console.error('usage: render.mjs (--sample [--format HD|Story|Square|Portrait] | --project file.fframes.json) [--out out.mp4] [--quality standard|high|max] [--blur 1-8] [--easing linear|smooth] [--workers N]');
   process.exit(2);
 }
 
@@ -48,14 +51,22 @@ try {
     }, text);
   }
 
+  if (args.blur || args.easing) {
+    await page.evaluate(({ blur, easing }) => {
+      const patch = {};
+      if (blur) patch.motionBlur = Number(blur);
+      if (easing) patch.easing = easing;
+      window.fframes.session.updateProject(patch);
+    }, { blur: args.blur, easing: args.easing });
+  }
   const t0 = Date.now();
-  const res = await page.evaluate(async (quality) => {
-    const r = await window.fframes.exportVideo({ quality });
+  const res = await page.evaluate(async ({ quality, workers }) => {
+    const r = await window.fframes.exportVideo({ quality, ...(workers ? { engine: 'pool', workers: Number(workers) } : {}) });
     // Base64 keeps the transfer simple and fast enough for demo-sized files.
     let bin = '';
     for (let i = 0; i < r.bytes.length; i += 0x8000) bin += String.fromCharCode(...r.bytes.subarray(i, i + 0x8000));
     return { b64: btoa(bin), engine: r.engine, codec: r.codec, acceleration: r.acceleration, frames: r.frames, elapsedMs: r.elapsedMs };
-  }, args.quality);
+  }, { quality: args.quality, workers: args.workers });
   await writeFile(args.out, Buffer.from(res.b64, 'base64'));
   console.log(`✔ ${args.out} · ${res.frames} frames · ${res.codec} (${res.acceleration}, ${res.engine}) · ${(res.elapsedMs / 1000).toFixed(1)}s encode, ${((Date.now() - t0) / 1000).toFixed(1)}s total`);
 } finally {

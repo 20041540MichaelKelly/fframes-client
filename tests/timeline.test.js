@@ -81,3 +81,46 @@ test('frame count matches duration × fps', () => {
   p.fps = 30;
   assert.equal(frameCount(p), 90);
 });
+
+import { sequenceFrame, parallaxLayer } from '../web/src/core/timeline.js';
+import { createSequenceScene } from '../web/src/core/model.js';
+
+test('sequence holds then crossfades each frame', () => {
+  const s = createSequenceScene(['a', 'b', 'c', 'd'], { seqFps: 2, blend: 0.5 });
+  assert.deepEqual(sequenceFrame(s, 0), { i: 0, next: 1, mix: 0 });
+  assert.equal(sequenceFrame(s, 0.2).mix, 0, 'solid during first half of the slot');
+  const m = sequenceFrame(s, 0.375); // frac 0.75 → halfway through the blend
+  assert.equal(m.i, 0);
+  assert.ok(Math.abs(m.mix - 0.5) < 1e-9);
+  assert.equal(sequenceFrame(s, 0.5).i, 1);
+});
+
+test('non-looping sequence freezes on its last frame; looping wraps', () => {
+  const s = createSequenceScene(['a', 'b', 'c'], { seqFps: 1, blend: 1 });
+  assert.deepEqual(sequenceFrame(s, 10), { i: 2, next: 2, mix: 0 });
+  s.loop = true;
+  const w = sequenceFrame(s, 2.5);
+  assert.equal(w.i, 2);
+  assert.equal(w.next, 0);
+});
+
+test('sequence duration defaults to frames / fps', () => {
+  assert.equal(createSequenceScene(['a', 'b', 'c', 'd', 'e', 'f'], { seqFps: 3 }).duration, 2);
+});
+
+test('parallax: near layers move more, all stay inside overscan', () => {
+  for (const anim of ['ken-burns', 'pan-left', 'zoom-in', 'pan-up']) {
+    for (let p = 0; p <= 1; p += 0.1) {
+      const mo = motion(anim, p);
+      let prev = -1;
+      for (let d = 0; d <= 1; d += 0.25) {
+        const L = parallaxLayer(mo, d, 1);
+        const mag = Math.abs(L.tx) + Math.abs(L.ty) + (L.scale - 1);
+        assert.ok(mag >= prev - 1e-12, 'monotonic in depth');
+        prev = mag;
+        const margin = (L.scale - 1) / 2 + 1e-9;
+        assert.ok(Math.abs(L.tx) <= margin && Math.abs(L.ty) <= margin, `${anim} d=${d}`);
+      }
+    }
+  }
+});

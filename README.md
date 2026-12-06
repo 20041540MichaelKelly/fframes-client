@@ -7,12 +7,16 @@
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blue.svg)](package.json)
 
 **A video editor that runs entirely in your browser.** Turn photos and title cards into MP4s with
-Ken Burns motion, transitions and captions. Frames are rendered and **H.264-encoded on your machine**
+**3D parallax**, blended **image sequences**, Ken Burns motion, transitions and captions. Frames are rendered and **H.264-encoded on your machine**
 through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no runtime dependencies or build step.
 
 ![Editor screenshot](docs/media/screenshot.png)
 
 ▶ **[Walkthrough video](docs/media/walkthrough.mp4)** · **[Sample output (720p)](docs/media/sample-720p.mp4)**: the sample was rendered by the app itself via `npm run render`.
+
+### Morph vs crossfade
+
+![Crossfade shows two ghost suns; morph shows one sun moved halfway](docs/media/morph-vs-crossfade.png)
 
 ## Get it
 
@@ -28,13 +32,19 @@ through WebCodecs, inside a Web Worker. Nothing is uploaded, and there are no ru
 | | |
 |---|---|
 | **Scenes** | Images (drag-and-drop anywhere) and gradient title cards; reorder by drag, duplicate, delete |
+| **Living motion** | Make part of a photo move in a seamless loop (drifting clouds, flowing water). The area comes from depth or a paint brush, after Holynski et al. (CVPR 2021) |
+| **Smart camera** | *Auto 3D* pushes in toward the nearest subject found from depth; *Dolly zoom* gives the Vertigo effect (after the 3D Ken Burns paper, Niklaus et al. 2019) |
+| **3D parallax** | Make a still photo move in depth: an in-browser AI depth model (Depth Anything V2, with an offline fallback) splits it into layers that slide at different speeds, and hidden background is inpainted |
+| **Image sequences** | Turn a run of stills into one scene. **Occlusion-aware optical-flow morphing** (Super SloMo-style fusion) generates the in-between frames, so 5 stills per second play as fluid motion (time-lapses, stop-motion, photo bursts). A plain crossfade is also available |
+| **Fluid motion** | Constant-speed camera that flows through transitions, optional **motion blur** (sub-frame accumulation, 180° shutter), and a preview that renders at display resolution for smooth playback |
 | **Motion** | Ken Burns, zoom in/out, pan in four directions; every preset is tested to never reveal an edge |
 | **Transitions** | Fade, slide-left, slide-up, wipe, zoom, cut, with overlapping (xfade-style) timing |
 | **Text** | Per-scene captions (top/center/bottom), auto-wrapped; project title overlay; progress bar |
 | **Formats** | 9:16 Story, 16:9 HD/720p, 1:1, 4:5; 24–60 fps; the type scale adapts to the frame |
 | **Export** | WebCodecs H.264 → built-in MP4 muxer (fast-start). H.264 level is picked from size × fps, hardware is tried before software. Cancellable, with live fps and ETA |
-| **Fallbacks** | Worker → main-thread WebCodecs → MediaRecorder WebM, chosen automatically |
-| **Editing** | Undo/redo with coalesced slider drags, IndexedDB autosave, portable `.fframes.json` save/open |
+| **Parallel export** | Renders frames on several CPU cores at once (a pool of workers) and encodes them in order |
+| **Fallbacks** | Worker pool → single worker → main-thread WebCodecs → MediaRecorder WebM, chosen automatically |
+| **Editing** | Drag scene edges on the timeline to change their length, undo/redo with coalesced drags, IndexedDB autosave, portable `.fframes.json` save/open |
 | **Renderers** | Canvas2D (default), SVG (fframes template parity), resvg-WASM with SIMD (optional) |
 | **Automation** | Headless CLI render through the real app (`scripts/render.mjs`) |
 | **Installable** | PWA with offline service worker; the installed app opens `.fframes.json` files |
@@ -91,16 +101,17 @@ flowchart LR
 The one rule that holds it together: **every renderer consumes the same `FrameDescription`** from
 `resolveFrame(project, t)`. Preview and export can't drift, and the SVG/WASM path stays a drop-in
 alternative, so the same template could be rendered on a server for offloaded exports.
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design decisions.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design decisions and
+[docs/RESEARCH.md](docs/RESEARCH.md) for the papers each effect is based on, and where fframes simplifies them.
 
 ```
 web/
   index.html  styles.css
   src/
     core/     model · timeline · layout · store          (no DOM, run in Node tests)
-    render/   canvas-renderer · svg-builder · backends
+    render/   canvas-renderer · parallax · morph (optical flow) · living (Eulerian loops) · svg-builder · backends
     encode/   codecs · pipeline · mp4-muxer · exporter · export.worker
-    io/       assets · persistence · samples
+    io/       assets · depth (AI + heuristic) · persistence · samples
     ui/       session · preview · scene-list · inspector · timeline-strip · export-dialog · dom
     main.js   composition root
 crates/fframes-wasm/   Rust: SVG → RGBA via resvg (wasm32 + simd128, or native)
@@ -130,10 +141,12 @@ On a desktop with a hardware encoder it is much faster. The preview renders a 10
 
 ## Roadmap
 
+fframes-client stays **100% client-side**. There's no server component, and nothing you add is uploaded.
+
 - Background music / voice-over track (AudioEncoder → AAC/Opus in the muxer)
 - VP9 / AV1 output and WebM muxing
-- Per-segment offload: send scene ranges to an edge worker running the WASM crate natively
 - Text animation presets and Lottie overlays
+- Optional neural upgrades that still run on-device: RIFE/FILM interpolation, predicted motion fields (see [RESEARCH.md](docs/RESEARCH.md#upgrade-paths-still-client-only))
 
 ## Contributing
 

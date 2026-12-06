@@ -3,8 +3,8 @@
  * Export dialog: engine/quality info, live progress with throughput + ETA,
  * cancel, and an inline player + download link for the result.
  */
-import { h, mount, fmtBytes, fmtTime, toast } from './dom.js';
-import { ExportJob, detectEngine } from '../encode/exporter.js';
+import { h, mount, fmtBytes, fmtTime, toast, saveFile } from './dom.js';
+import { ExportJob, detectEngine, poolSize } from '../encode/exporter.js';
 import { CancelledError } from '../encode/pipeline.js';
 import { totalDuration, frameCount } from '../core/timeline.js';
 import { bitrateFor } from '../encode/codecs.js';
@@ -12,6 +12,7 @@ import { bitrateFor } from '../encode/codecs.js';
 /** @typedef {import('./session.js').Session} Session */
 
 const ENGINE_LABEL = {
+  pool: `WebCodecs · ${poolSize()} render workers in parallel`,
   worker: 'WebCodecs · Web Worker',
   main: 'WebCodecs · main thread',
   recorder: 'MediaRecorder (real-time WebM)',
@@ -51,14 +52,15 @@ export function createExportDialog(session) {
     const mbps = (bitrateFor(p.width, p.height, p.fps, /** @type {any} */ (quality.value)) / 1e6).toFixed(1);
     mount(summary,
       h('div', null, h('b', null, `${p.width}×${p.height}`), ` · ${p.fps} fps · ${fmtTime(totalDuration(p))} · ${frameCount(p)} frames`),
-      h('div', null, `Engine: ${ENGINE_LABEL[engine]} · ~${mbps} Mbps`));
+      h('div', null, `Engine: ${ENGINE_LABEL[engine]} · ~${mbps} Mbps`),
+      h('div', null, `Motion blur: ${p.motionBlur > 1 ? `${p.motionBlur} sub-frames (${p.motionBlur}× render time)` : 'off'} · camera: ${p.easing === 'smooth' ? 'eased' : 'constant speed'}`));
   }
 
   async function start() {
     const p = session.project;
     if (!p.scenes.length) return toast('Add at least one scene first', 'error');
     session.setPlaying(false);
-    job = new ExportJob(p, (id) => session.assets.bitmap(id), { quality: /** @type {any} */ (quality.value) });
+    job = new ExportJob(p, session.assets, { quality: /** @type {any} */ (quality.value) });
     startBtn.setAttribute('disabled', '');
     cancelBtn.textContent = 'Cancel';
     dialog.classList.add('busy');
@@ -81,7 +83,7 @@ export function createExportDialog(session) {
       status.textContent = `Done in ${(res.elapsedMs / 1000).toFixed(1)}s (${realtime.toFixed(1)}× real-time) · ${res.codec} · ${res.acceleration}`;
       mount(result,
         h('video', { src: lastUrl, controls: true, playsinline: true, loop: true, muted: true, autoplay: true }),
-        h('a.button.primary#download', { href: lastUrl, download: name }, `Download ${name} · ${fmtBytes(res.blob.size)}`));
+        h('button.primary#download', { type: 'button', onclick: () => saveFile(res.blob, name) }, `Save ${name} · ${fmtBytes(res.blob.size)}`));
       toast('Export complete', 'ok');
     } catch (e) {
       if (e instanceof CancelledError) status.textContent = 'Cancelled.';
