@@ -42,6 +42,7 @@ export function mountPreview(root, session) {
 
   // ── draw scheduling ──
   let scheduled = false, busy = false, again = false;
+  /** @type {number[]} */ let frames = [];
   function request() {
     if (scheduled) return;
     scheduled = true;
@@ -52,15 +53,19 @@ export function mountPreview(root, session) {
     if (busy) { again = true; return; }
     busy = true;
     const p = session.project;
-    if (canvas.width !== p.width || canvas.height !== p.height) {
-      canvas.width = p.width;
-      canvas.height = p.height;
-      fit();
-    }
+    if (p.width !== lastW || p.height !== lastH) { lastW = p.width; lastH = p.height; fit(); }
     const t0 = performance.now();
     try {
       await backend.draw(ctx, p, session.time);
-      stat.textContent = `${(performance.now() - t0).toFixed(1)} ms`;
+      const ms = performance.now() - t0;
+      if (session.playing) {
+        frames.push(performance.now());
+        while (frames.length && frames[0] < performance.now() - 1000) frames.shift();
+        stat.textContent = `${frames.length} fps`;
+      } else {
+        frames = [];
+        stat.textContent = `${ms.toFixed(1)} ms`;
+      }
     } catch (e) {
       stat.textContent = 'render error';
       console.error(e);
@@ -69,13 +74,21 @@ export function mountPreview(root, session) {
     if (again) { again = false; request(); }
   }
 
-  // Letterbox the canvas inside the stage at any aspect ratio.
+  // Letterbox the canvas inside the stage, and render at the size it is
+  // actually shown (× devicePixelRatio), never above project size. A 1080p
+  // project in an 800px-wide preview draws ~4× fewer pixels → smooth playback.
+  let lastW = 0, lastH = 0;
   function fit() {
+    const p = session.project;
     const r = stage.getBoundingClientRect();
     const pad = 16;
-    const k = Math.min((r.width - pad) / canvas.width, (r.height - pad) / canvas.height);
-    canvas.style.width = `${Math.max(1, Math.floor(canvas.width * k))}px`;
-    canvas.style.height = `${Math.max(1, Math.floor(canvas.height * k))}px`;
+    const k = Math.min((r.width - pad) / p.width, (r.height - pad) / p.height);
+    const cssW = Math.max(1, Math.floor(p.width * k)), cssH = Math.max(1, Math.floor(p.height * k));
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+    const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+    const bw = Math.min(p.width, Math.round(cssW * dpr)), bh = Math.round((bw * p.height) / p.width);
+    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; request(); }
   }
   new ResizeObserver(fit).observe(stage);
 

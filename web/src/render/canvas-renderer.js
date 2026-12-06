@@ -8,24 +8,34 @@
  * drawImage calls instead of re-decoding a data URI (which is what the SVG
  * path has to do).
  */
-import { motion, captionAlpha, textEntrance } from '../core/timeline.js';
+import { motion, captionAlpha, textEntrance, sequenceFrame, parallaxLayer, resolveFrame } from '../core/timeline.js';
 import { wrapText, metrics, font } from '../core/layout.js';
 
 /** @typedef {import('../core/model.js').Project} Project */
 /** @typedef {import('../core/timeline.js').Layer} Layer */
 /** @typedef {import('../core/timeline.js').FrameDescription} FrameDescription */
 /** @typedef {CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D} Ctx */
-/** @typedef {(assetId: string) => (ImageBitmap | HTMLImageElement | null | undefined)} BitmapLookup */
+/** @typedef {ImageBitmap | HTMLImageElement} Drawable */
+/**
+ * What the renderer needs from the asset layer. Implemented by AssetStore on
+ * the main thread and by a plain object inside the export worker.
+ * @typedef {Object} RenderAssets
+ * @property {(assetId: string) => (Drawable | null | undefined)} bitmap
+ * @property {(scene: import('../core/model.js').Scene) => (import('./parallax.js').ParallaxLayer[] | undefined)} [layers]
+ * @property {(idA: string, idB: string, t: number, maxEdge?: number) => (OffscreenCanvas | null)} [morph]  optical-flow in-between
+ * @property {(key: string, src: ImageBitmap | OffscreenCanvas, maskId: string, p: {angle: number, speed: number, loop: number}, tau: number, maxEdge?: number) => (OffscreenCanvas | null)} [living]  looping Eulerian motion
+ */
 
 /**
  * Draw one frame.
- * @param {Ctx} ctx @param {Project} project @param {FrameDescription} frame @param {BitmapLookup} getBitmap
+ * @param {Ctx} ctx @param {Project} project @param {FrameDescription} frame @param {RenderAssets} assets
+ * @param {number} [scale]  device pixels per project pixel (preview renders below full size)
  */
-export function renderFrame(ctx, project, frame, getBitmap) {
+export function renderFrame(ctx, project, frame, assets, scale = 1) {
   const { width: w, height: h } = project;
   const m = metrics(project);
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, w, h);
@@ -36,7 +46,7 @@ export function renderFrame(ctx, project, frame, getBitmap) {
     return;
   }
 
-  for (const layer of frame.layers) drawLayer(ctx, project, layer, getBitmap, m);
+  for (const layer of frame.layers) drawLayer(ctx, project, layer, assets, m);
 
   ctx.globalAlpha = 1;
   if (project.title) {
@@ -59,8 +69,8 @@ export function renderFrame(ctx, project, frame, getBitmap) {
   ctx.restore();
 }
 
-/** @param {Ctx} ctx @param {Project} project @param {Layer} layer @param {BitmapLookup} getBitmap @param {ReturnType<typeof metrics>} m */
-function drawLayer(ctx, project, layer, getBitmap, m) {
+/** @param {Ctx} ctx @param {Project} project @param {Layer} layer @param {RenderAssets} assets @param {ReturnType<typeof metrics>} m */
+function drawLayer(ctx, project, layer, assets, m) {
   const { width: w, height: h } = project;
   const { scene } = layer;
   if (layer.alpha <= 0 || layer.clip <= 0) return;
@@ -75,23 +85,80 @@ function drawLayer(ctx, project, layer, getBitmap, m) {
   ctx.translate(layer.dx * w, layer.dy * h);
 
   // Camera motion applies to the background only; captions stay steady.
-  const mo = motion(scene.animation, layer.progress);
-  const s = mo.scale * layer.scaleMul;
-  ctx.save();
-  ctx.translate(w / 2 + mo.tx * w, h / 2 + mo.ty * h);
-  ctx.scale(s, s);
-  ctx.translate(-w / 2, -h / 2);
-  if (scene.type === 'text') drawTextBackground(ctx, project, layer);
-  else drawCover(ctx, scene.assetId ? getBitmap(scene.assetId) : null, w, h, m, project);
-  ctx.restore();
+  const mo = motion(scene.animation, layer.progress, project.easing, scene.focus);
+  const camera = (/** @type {{scale: number, tx: number, ty: number}} */ c) => {
+    const s = c.scale * layer.scaleMul;
+    ctx.translate(w / 2 + c.tx * w, h / 2 + c.ty * h);
+    ctx.scale(s, s);
+    ctx.translate(-w / 2, -h / 2);
+  };
+
+  const plx = scene.type === 'image' && scene.parallax?.enabled ? assets.layers?.(scene) : undefined;
+  const lv = scene.type === 'image' && scene.living?.enabled && scene.living.maskId && assets.living ? scene.living : null;
+  const k = ctx.getTransform().a; // device px per project px → work resolution for per-pixel effects
+  if (plx?.length) {
+    // 2.5D: each depth slice gets its own camera; near slices travel further.
+    plx.forEach((L, idx) => {
+      ctx.save();
+      camera(parallaxLayer(mo, L.depth, scene.parallax?.strength ?? 1));
+      // Living motion animates the farthest (fully opaque) layer: sky, sea, mist.
+      const animated = lv && idx === 0
+        ? /** @type {NonNullable<RenderAssets['living']>} */ (assets.living)(`${scene.assetId}:L0`, L.bitmap, /** @type {string} */ (lv.maskId), lv, layer.local, Math.max(w, h) * k)
+        : null;
+      // The animated frame may be lower-res than the layer: draw it at the layer's size.
+      drawCover(ctx, animated ?? L.bitmap, w, h, m, project, { ...L, bw: L.bitmap.width, bh: L.bitmap.height });
+      ctx.restore();
+    });
+  } else if (lv && scene.assetId && assets.bitmap(scene.assetId)) {
+    ctx.save();
+    camera(mo);
+    const src = /** @type {ImageBitmap} */ (assets.bitmap(scene.assetId));
+    const f = /** @type {NonNullable<RenderAssets['living']>} */ (assets.living)(scene.assetId, src, /** @type {string} */ (lv.maskId), lv, layer.local, Math.max(w, h) * k);
+    drawCover(ctx, f ?? src, w, h, m, project);
+    ctx.restore();
+  } else {
+    ctx.save();
+    camera(mo);
+    if (scene.type === 'text') drawTextBackground(ctx, project, layer);
+    else if (scene.type === 'sequence') drawSequence(ctx, scene, layer.local, assets, w, h, m, project);
+    else drawCover(ctx, scene.assetId ? assets.bitmap(scene.assetId) : null, w, h, m, project);
+    ctx.restore();
+  }
 
   if (scene.type === 'text') drawHeadline(ctx, project, layer, m);
   if (scene.caption) drawCaption(ctx, project, layer, m);
   ctx.restore();
 }
 
-/** object-fit: cover */
-function drawCover(ctx, img, w, h, m, project) {
+/** Image sequence: current frame, with the next one crossfaded on top. */
+function drawSequence(ctx, scene, local, assets, w, h, m, project) {
+  const frames = scene.frames ?? [];
+  if (!frames.length) return drawCover(ctx, null, w, h, m, project);
+  const { i, next, mix } = sequenceFrame(scene, local);
+  if (scene.interp === 'morph' && assets.morph) {
+    // Every frame goes through the morpher (even key frames), so sharpness never flickers.
+    // Morph only as many pixels as will be seen: device scale × frame size.
+    const k = ctx.getTransform().a;
+    const f = assets.morph(frames[i], frames[next], next === i ? 0 : mix, Math.max(w, h) * k);
+    if (f) return drawCover(ctx, f, w, h, m, project);
+  }
+  drawCover(ctx, assets.bitmap(frames[i]), w, h, m, project);
+  if (mix > 0 && next !== i) {
+    const base = ctx.globalAlpha;
+    ctx.globalAlpha = base * mix;
+    drawCover(ctx, assets.bitmap(frames[next]), w, h, m, project);
+    ctx.globalAlpha = base;
+  }
+}
+
+/**
+ * object-fit: cover. `crop` places a cropped bitmap (parallax layer) inside
+ * the full image it was cut from, so transparent margins are never drawn.
+ * @param {{x: number, y: number, fullW: number, fullH: number, bw?: number, bh?: number}} [crop]
+ *   bw/bh: the crop's size in full-image pixels when `img` is a resampled
+ *   stand-in (e.g. a living-motion frame rendered below layer resolution).
+ */
+function drawCover(ctx, img, w, h, m, project, crop) {
   if (!img || !img.width) {
     ctx.fillStyle = '#1b1b22';
     ctx.fillRect(0, 0, w, h);
@@ -102,11 +169,15 @@ function drawCover(ctx, img, w, h, m, project) {
     ctx.fillText('missing image', w / 2, h / 2);
     return;
   }
-  const r = Math.max(w / img.width, h / img.height);
-  const dw = img.width * r, dh = img.height * r;
+  const fw = crop?.fullW ?? img.width, fh = crop?.fullH ?? img.height;
+  const r = Math.max(w / fw, h / fh);
+  const ox = (w - fw * r) / 2, oy = (h - fh * r) / 2;
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  // 'high' (mipmapped) only pays off when shrinking a lot; bilinear is
+  // visually identical when upscaling and several times cheaper on CPU.
+  ctx.imageSmoothingQuality = r < 0.6 ? 'high' : 'low';
+  const iw = crop?.bw ?? img.width, ih = crop?.bh ?? img.height;
+  ctx.drawImage(img, ox + (crop?.x ?? 0) * r, oy + (crop?.y ?? 0) * r, iw * r, ih * r);
 }
 
 /** @param {Ctx} ctx @param {Project} project @param {Layer} layer */
@@ -215,4 +286,29 @@ export function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
+}
+
+/**
+ * Render time t with motion blur: average `samples` sub-frames spread over a
+ * 180° shutter (half the frame interval), like a film camera. Fast pans get
+ * a natural smear instead of strobing. samples ≤ 1 renders a single frame.
+ * @param {Ctx} ctx target @param {Ctx | null} scratch same size as target
+ * @param {Project} project @param {number} t @param {RenderAssets} assets
+ * @param {number} [samples] @param {number} [scale]
+ */
+export function renderTime(ctx, scratch, project, t, assets, samples = 1, scale = 1) {
+  if (samples <= 1 || !scratch) {
+    renderFrame(ctx, project, resolveFrame(project, t), assets, scale);
+    return;
+  }
+  const shutter = 0.5 / project.fps;
+  for (let j = 0; j < samples; j++) {
+    const tj = t + ((j + 0.5) / samples - 0.5) * shutter;
+    renderFrame(scratch, project, resolveFrame(project, tj), assets, scale);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1 / (j + 1); // running average
+    ctx.drawImage(scratch.canvas, 0, 0);
+    ctx.restore();
+  }
 }

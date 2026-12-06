@@ -4,7 +4,7 @@
  * commands (toolbar, keyboard, drag-and-drop) and persistence.
  */
 import { Session } from './ui/session.js';
-import { h, $, toast, debounce } from './ui/dom.js';
+import { h, $, toast, debounce, saveFile, embedded } from './ui/dom.js';
 import { mountPreview } from './ui/preview.js';
 import { mountSceneList } from './ui/scene-list.js';
 import { mountInspector } from './ui/inspector.js';
@@ -17,6 +17,7 @@ import { ExportJob } from './encode/exporter.js';
 
 const session = new Session();
 const params = new URLSearchParams(location.search);
+if (params.has('noai')) session.aiDepth = false;
 
 const preview = mountPreview($('#center'), session);
 mountTimeline($('#center'), session);
@@ -33,8 +34,15 @@ const syncHistory = () => { undoBtn.disabled = !session.store.canUndo; redoBtn.d
 session.store.subscribe(syncHistory);
 syncHistory();
 
+// Two-click confirm (confirm() is blocked in sandboxed frames, and this is friendlier anyway).
+let newArmed = 0;
 $('#new').onclick = () => {
-  if (session.project.scenes.length && !confirm('Start a new project? Unsaved changes in this one will be lost.')) return;
+  if (session.project.scenes.length && Date.now() - newArmed > 3000) {
+    newArmed = Date.now();
+    toast('Click New again to discard this project');
+    return;
+  }
+  newArmed = 0;
   session.load(createProject());
   clearAutosave();
 };
@@ -43,9 +51,8 @@ $('#export').onclick = () => exporter.open();
 
 $('#save').onclick = async () => {
   const blob = await toJsonFile(session.project, session.assets);
-  const a = h('a', { href: URL.createObjectURL(blob), download: `${session.project.name || 'project'}.fframes.json` });
-  /** @type {HTMLAnchorElement} */ (a).click();
-  setTimeout(() => URL.revokeObjectURL(/** @type {HTMLAnchorElement} */ (a).href), 1000);
+  const name = `${(session.project.name || 'project').replace(/[^\w .-]+/g, '-')}.fframes.json`;
+  if ((await saveFile(blob, name)) === 'saved') toast('Project saved', 'ok');
 };
 const openInput = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: '.json,application/json', hidden: true }));
 document.body.append(openInput);
@@ -62,11 +69,31 @@ openInput.onchange = async () => {
   }
 };
 
+let sampleBusy = false;
 async function loadSample() {
+  if (sampleBusy) return;
+  sampleBusy = true;
   const fmt = params.get('format');
   const size = fmt && PRESETS[Object.keys(PRESETS).find((k) => k.startsWith(fmt)) ?? ''];
-  session.load(await sampleProject(session.assets, size ?? [1920, 1080]));
-  toast('Sample project loaded', 'ok');
+  // The sample paints 24 images procedurally: show real progress, not a frozen screen.
+  const bar = h('i');
+  const label = h('span', null, 'Painting sample scenes…');
+  const overlay = h('div.busy-overlay', { role: 'status', 'aria-live': 'polite' },
+    h('div.busy-card', null, label, h('div.bar', null, bar)));
+  document.body.append(overlay);
+  try {
+    const p = await sampleProject(session.assets, size ?? [1920, 1080], (d, t) => {
+      bar.style.width = `${Math.round((d / t) * 100)}%`;
+      label.textContent = `Painting sample scenes… ${d}/${t}`;
+    });
+    session.load(p);
+    toast('Sample project loaded', 'ok');
+  } catch (e) {
+    toast(`Couldn't build the sample: ${e instanceof Error ? e.message : e}`, 'error');
+  } finally {
+    overlay.remove();
+    sampleBusy = false;
+  }
 }
 
 // ── drag & drop images anywhere ──
@@ -80,8 +107,12 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   dragDepth = 0;
   document.body.classList.remove('dropping');
-  const n = await session.addImages([...(e.dataTransfer?.files ?? [])]);
-  toast(n ? `Added ${n} image${n > 1 ? 's' : ''}` : 'No images in that drop', n ? 'ok' : 'error');
+  const files = [...(e.dataTransfer?.files ?? [])];
+  const busy = toast(`Adding ${files.length} file${files.length > 1 ? 's' : ''}…`, 'info', 60_000);
+  const { added, failed } = await session.addImages(files);
+  busy.remove();
+  if (added) toast(`Added ${added} image${added > 1 ? 's' : ''}`, 'ok');
+  if (failed.length || !added) toast(failed.length ? `Couldn't read ${failed.length} file${failed.length > 1 ? 's' : ''}: try JPEG or PNG` : 'No images in that drop', 'error');
 });
 
 // ── keyboard ──
@@ -106,12 +137,15 @@ const saveSoon = debounce(() => autosave(session.project, session.assets).catch(
 session.store.subscribe(saveSoon);
 
 (async () => {
-  if (params.has('sample')) await loadSample();
+  if (params.has('sample') || location.hash === '#sample') await loadSample();
   else {
     const restored = await restore(session.assets);
     if (restored?.scenes.length) {
       session.load(restored);
       toast('Restored your last session', 'ok');
+    } else if (embedded) {
+      // Opened in a hosted sandbox: start with something to play with.
+      await loadSample();
     }
   }
   document.body.classList.add('ready');
@@ -155,7 +189,7 @@ if ('launchQueue' in window) {
   session,
   /** @param {any} opts */
   async exportVideo(opts = {}) {
-    const res = await new ExportJob(session.project, (id) => session.assets.bitmap(id), opts).run();
+    const res = await new ExportJob(session.project, session.assets, opts).run();
     return { ...res, bytes: new Uint8Array(await res.blob.arrayBuffer()) };
   },
 };
