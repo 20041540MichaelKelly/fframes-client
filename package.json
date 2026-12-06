@@ -1,6 +1,6 @@
 {
   "name": "fframes-client",
-  "version": "0.3.0",
+  "version": "0.7.0",
   "private": true,
   "description": "In-browser video renderer: scene template → rasterize → WebCodecs H.264 MP4. Zero runtime dependencies.",
   "keywords": [
@@ -39,7 +39,7 @@
   },
   "devDependencies": {
     "playwright": "^1.49.0",
-    "typescript": "^5.6.0"
+    "typescript": "^7.0.2"
   },
   "engines": {
     "node": ">=20"

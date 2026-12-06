@@ -59,11 +59,27 @@ export function sceneIndexAt(/** @type {Project} */ project, /** @type {number} 
  * Camera motion for an animation at scene progress p ∈ [0,1].
  * tx/ty are fractions of the frame size; every preset stays inside the
  * overscan margin ((scale-1)/2) so no edge ever shows.
- * @param {string} anim @param {number} p
+ * Linear easing gives constant camera speed, so motion flows through scene
+ * transitions instead of stopping and restarting (which reads as stutter);
+ * 'smooth' eases in and out of every scene.
+ * @param {string} anim @param {number} p @param {'linear'|'smooth'} [easing]
+ * @param {{x: number, y: number}} [focus] subject point for 'auto-3d' (0..1)
+ * @returns {{scale: number, tx: number, ty: number, dolly?: boolean}}
  */
-export function motion(anim, p) {
-  const e = easeInOutSine(clamp01(p));
+export function motion(anim, p, easing = 'linear', focus) {
+  const e = easing === 'smooth' ? easeInOutSine(clamp01(p)) : clamp01(p);
   switch (anim) {
+    // 3D Ken Burns-style automatic camera (Niklaus et al. 2019): push in
+    // toward the nearest subject, found from the depth map. Offset is
+    // bounded by the overscan margin like every other preset.
+    case 'auto-3d': {
+      const scale = 1.04 + 0.16 * e;
+      const fx = focus ? Math.min(0.5, Math.max(-0.5, 0.5 - focus.x)) : 0;
+      const fy = focus ? Math.min(0.5, Math.max(-0.5, 0.5 - focus.y)) : 0;
+      return { scale, tx: fx * (scale - 1), ty: fy * (scale - 1) };
+    }
+    // Vertigo effect: foreground holds its size while the background swells.
+    case 'dolly-zoom': return { scale: 1.04 + 0.26 * e, tx: 0, ty: 0, dolly: true };
     case 'zoom-in': return { scale: 1 + 0.15 * e, tx: 0, ty: 0 };
     case 'zoom-out': return { scale: 1.15 - 0.15 * e, tx: 0, ty: 0 };
     case 'pan-left': return { scale: 1.12, tx: 0.05 - 0.1 * e, ty: 0 };
@@ -137,3 +153,45 @@ export const captionAlpha = (l) =>
 
 /** Headline entrance for text scenes (0 → 1 over 0.9s). @param {Layer} l */
 export const textEntrance = (l) => easeOutCubic(clamp01(l.local / 0.9));
+
+/**
+ * Which frames of an image sequence are visible at `local` seconds, and how
+ * much of the next one is blended in. With blend = b, each frame holds solid
+ * for (1 - b) of its slot and crossfades into the next over the remaining b —
+ * so a handful of stills at 4–8 fps read as continuous motion.
+ * @param {Scene} scene @param {number} local
+ * @returns {{i: number, next: number, mix: number}}
+ */
+export function sequenceFrame(scene, local) {
+  const n = scene.frames?.length ?? 0;
+  if (n <= 1) return { i: 0, next: 0, mix: 0 };
+  const fps = scene.seqFps ?? 6;
+  let f = Math.max(0, local) * fps;
+  if (scene.loop) f %= n;
+  else if (f >= n - 1) return { i: n - 1, next: n - 1, mix: 0 };
+  const i = Math.floor(f);
+  const next = (i + 1) % n;
+  const blend = clamp01(scene.blend ?? 0);
+  const frac = f - i;
+  // Linear: a constant-rate crossfade avoids the pulsing that eased blends cause.
+  const mix = blend > 0 ? clamp01((frac - (1 - blend)) / blend) : 0;
+  return { i, next, mix };
+}
+
+/**
+ * Camera transform for one depth layer (d: 0 = far, 1 = near). Near layers
+ * move and zoom more than far ones, which is what sells the 3D illusion.
+ * Scale and offset grow by the same factor, so every layer stays inside its
+ * own overscan margin exactly like the flat motion presets do.
+ * @param {{scale: number, tx: number, ty: number, dolly?: boolean}} mo  base motion
+ * @param {number} d @param {number} strength
+ */
+export function parallaxLayer(mo, d, strength = 1) {
+  if (mo.dolly) {
+    // Dolly zoom: far layers get the zoom, near layers stay put.
+    const k = Math.min(1, Math.max(0, strength) * 0.6);
+    return { scale: 1.04 + (mo.scale - 1.04) * (1 - clamp01(d) * k), tx: 0, ty: 0 };
+  }
+  const r = 0.3 + 1.4 * clamp01(d) * Math.max(0, strength);
+  return { scale: 1 + (mo.scale - 1) * r, tx: mo.tx * r, ty: mo.ty * r };
+}
