@@ -18,7 +18,8 @@ export class CancelledError extends Error {
  * @property {number} fps
  * @property {number} frameCount
  * @property {number} bitrate
- * @property {(i: number) => (HTMLCanvasElement | OffscreenCanvas) | Promise<HTMLCanvasElement | OffscreenCanvas>} drawFrame
+ * @property {(i: number) => (HTMLCanvasElement | OffscreenCanvas | ImageBitmap) | Promise<HTMLCanvasElement | OffscreenCanvas | ImageBitmap>} drawFrame
+ *   Returned ImageBitmaps are closed by the pipeline once encoded.
  * @property {(p: {frame: number, total: number, fps: number}) => void} [onProgress]
  * @property {() => boolean} [isCancelled]
  */
@@ -55,10 +56,11 @@ export async function encodeMp4(o) {
     for (let i = 0; i < frameCount; i++) {
       if (isCancelled()) throw new CancelledError();
       if (failure) throw failure;
-      const canvas = await drawFrame(i);
-      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * frameUs), duration: Math.round(frameUs) });
+      const source = await drawFrame(i);
+      const frame = new VideoFrame(source, { timestamp: Math.round(i * frameUs), duration: Math.round(frameUs) });
       encoder.encode(frame, { keyFrame: i % gop === 0 });
       frame.close();
+      if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) source.close();
 
       // Backpressure: don't let the encoder queue (and memory) grow unbounded.
       while (encoder.encodeQueueSize > 4) {

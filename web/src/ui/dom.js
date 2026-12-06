@@ -47,14 +47,15 @@ export const fmtTime = (/** @type {number} */ s) => {
 export const fmtBytes = (/** @type {number} */ b) =>
   b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(2)} MB`;
 
-/** Non-blocking toast. @param {string} msg @param {'info'|'error'|'ok'} [kind] */
-export function toast(msg, kind = 'info') {
+/** Non-blocking toast; returns its element so callers can dismiss it early. @param {string} msg @param {'info'|'error'|'ok'} [kind] @param {number} [ms] */
+export function toast(msg, kind = 'info', ms = kind === 'error' ? 5000 : 2800) {
   let host = document.getElementById('toasts');
   if (!host) { host = h('div#toasts'); document.body.append(host); }
-  const t = h(`div.toast.${kind}`, { role: 'status' }, msg);
+  const t = h(`div.toast.${kind}`, { role: kind === 'error' ? 'alert' : 'status' }, msg);
   host.append(t);
-  setTimeout(() => t.classList.add('out'), 2800);
-  setTimeout(() => t.remove(), 3300);
+  setTimeout(() => t.classList.add('out'), ms);
+  setTimeout(() => t.remove(), ms + 500);
+  return t;
 }
 
 /** Debounce. @template {(...a: any[]) => void} F @param {F} fn @param {number} ms */
@@ -62,3 +63,40 @@ export function debounce(fn, ms) {
   /** @type {any} */ let t;
   return /** @type {F} */ ((...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); });
 }
+
+/**
+ * Save a generated file. Inside a Claude artifact the page is sandboxed and
+ * may not start downloads itself, so it asks the host through the
+ * `downloads` capability (the viewer confirms); anywhere else it falls back
+ * to a normal <a download>. Call from a click handler.
+ * @param {Blob} blob @param {string} filename
+ * @returns {Promise<'saved'|'declined'|'error'>}
+ */
+export async function saveFile(blob, filename) {
+  const host = /** @type {any} */ (globalThis).claude;
+  if (host?.use) {
+    let d = null;
+    try { d = await host.use('downloads'); } catch { d = null; }
+    if (d) {
+      try {
+        await d.save({ filename, data: blob });
+        return 'saved';
+      } catch (e) {
+        const code = /** @type {any} */ (e)?.code;
+        if (code === 'declined') return 'declined';
+        toast(code === 'host_unavailable' ? 'Saving isn’t available in this app. Open it in a browser to save.' : `Couldn’t save: ${/** @type {any} */ (e)?.message ?? code}`, 'error');
+        return 'error';
+      }
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = /** @type {HTMLAnchorElement} */ (h('a', { href: url, download: filename }));
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return 'saved';
+}
+
+/** True when running inside an embedding frame (e.g. a hosted sandbox). */
+export const embedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
