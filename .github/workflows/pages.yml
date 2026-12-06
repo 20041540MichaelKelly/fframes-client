@@ -25,7 +25,7 @@ jobs:
           curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
           wasm-pack build crates/fframes-wasm --target web --release --out-dir ../../web/src/wasm
           rm -f web/src/wasm/.gitignore
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
       - id: deployment
